@@ -3,11 +3,22 @@
 The user picks the model. The question is embedded with that model and searched in that model's collections only.
 Only models that are ready are offered: see ready_profiles() in common/retrieval.py.
 
-Settings (environment): SEARCH_MODELS_DIR (required), SEARCH_PROFILE, QDRANT_URL, CONTENT_BASE_URL.
-See docs/search-ui.md.
+Candidate models: with SEARCH_SHOW_CANDIDATES=1 the page also offers the models under test, which have no measured
+cutoff yet (min_score None in common/embedding_profiles.py), so people can compare them by hand. They are labelled
+"(candidate)", their score box starts at 0.00 (every result shown) and a note says no cutoff is measured. Off by
+default, so a normal deploy offers only measured models. Why: the golden-set comparison
+(docs/comparisons/embedding-models.md) has no labelled result yet.
+
+Settings (environment): SEARCH_MODELS_DIR (required), SEARCH_PROFILE, SEARCH_SHOW_CANDIDATES, QDRANT_URL,
+CONTENT_BASE_URL. See docs/search-ui.md.
+Side effects: reads Qdrant and the model files; writes nothing.
 """
 
+import ctypes
+import gc
+import logging
 import os
+import threading
 
 import streamlit as st
 from qdrant_client import QdrantClient
@@ -19,8 +30,13 @@ from common.embedding_profiles import PROFILES
 from common.retrieval import ItemResult, NotIndexedError, RetrievalError, Retriever, build_retrievers, ready_profiles
 from common.search_cards import Card, escape_markdown, make_card
 
+logger = logging.getLogger(__name__)
 SECTIONS = {VIDEO: "🎬 Videos", PDF: "📄 Textbooks and PDFs"}  # shown left to right
 MAX_ITEMS = 10  # default for the "Max results" box: most cards in a column, all above the minimum score
+# A candidate has no measured cutoff, so its box starts by hiding nothing. Its scores still can't be compared with
+# another model's.
+CANDIDATE_MIN_SCORE = 0.0
+SWITCH_ON = {"1", "true", "yes", "on"}  # SEARCH_SHOW_CANDIDATES values that turn it on; anything else is off
 # On a wide screen the page fits the window and each column of cards scrolls by itself. On a phone, where the columns
 # are stacked, the page scrolls as usual. 21.5rem is the height of everything above and below the
 # cards. The panel colors are see-through, so they work on a dark and a light theme.
@@ -56,11 +72,73 @@ def qdrant(url: str) -> QdrantClient:
     return QdrantClient(url=url, timeout=60)
 
 
-@st.cache_resource(show_spinner="Loading the search model...")
-def load_retrievers(profile_name: str, models_dir: str, qdrant_url: str) -> dict:
-    """Loads a model the first time it is picked, then keeps it, so switching back is instant. Shared between users."""
-    return build_retrievers(qdrant(qdrant_url), tuple(SECTIONS), PROFILES[profile_name],
-                            os.path.join(models_dir, profile_name), chunks_per_item=1)
+def candidates_enabled() -> bool:
+    """True when SEARCH_SHOW_CANDIDATES asks for the models under test. Unset or any other value means off."""
+    return os.getenv("SEARCH_SHOW_CANDIDATES", "").strip().lower() in SWITCH_ON
+
+
+def is_candidate(profile_name: str) -> bool:
+    """A model under test: no cutoff has been measured for it."""
+    return PROFILES[profile_name].min_score is None
+
+
+class ModelSlot:
+    """The one loaded model, shared between users, and the lock that guards it.
+
+    Only one model is kept in memory. Streamlit's own cache (max_entries) drops an old entry only after the new one
+    is built, so while a model loads, every kept model is in memory too: the integration run of 2026-12-03 was
+    OOM-killed at 3 GB loading a third model while two were kept (docs/search-ui.md). bge-m3 alone is a 1.9 GiB
+    process (dev VM, not Box numbers).
+    """
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.key: tuple[str, str, str] | None = None
+        self.retrievers: dict[str, Retriever] | None = None
+
+
+def return_freed_memory() -> None:
+    """Asks glibc to give memory freed by the old model back to the system.
+
+    Without it, the process kept 250-400 MiB of a released ONNX model (measured 2026-12-03, dev VM). Torch's own
+    libraries (about 730 MiB once mpnet has been used) are not freed by this or anything else in-process.
+    """
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):  # not glibc (macOS, Alpine): nothing to trim, the page works the same
+        logger.debug("malloc_trim is not available; freed memory stays with the process")
+
+
+@st.cache_resource
+def model_slot() -> ModelSlot:
+    """The page's single model slot, made once per server process."""
+    return ModelSlot()
+
+
+def load_retrievers(profile_name: str, models_dir: str, qdrant_url: str) -> dict[str, Retriever]:
+    """Returns the retrievers of the picked model, loading it if another model is loaded.
+
+    The old model is released before the new one loads, so two are never in memory together. Each switch reloads
+    (3-11 s measured on the dev VM). Users who pick different models at the same time wait for each other's load.
+    A candidate is built with CANDIDATE_MIN_SCORE, because build_retrievers() refuses a model without a cutoff; the
+    page passes the box's value with every search anyway.
+
+    Raises:
+        ValueError, OSError, ImportError: see build_retrievers(). The slot is then empty, so the next pick loads again.
+    """
+    slot, key = model_slot(), (profile_name, models_dir, qdrant_url)
+    with slot.lock:
+        if slot.key != key:
+            slot.key = slot.retrievers = None
+            gc.collect()  # free the old model now, before the new one is read; a search still running keeps its own
+            return_freed_memory()
+            min_score = CANDIDATE_MIN_SCORE if is_candidate(profile_name) else None
+            with st.spinner("Loading the search model..."):
+                slot.retrievers = build_retrievers(qdrant(qdrant_url), tuple(SECTIONS), PROFILES[profile_name],
+                                                   os.path.join(models_dir, profile_name), min_score=min_score,
+                                                   chunks_per_item=1)
+            slot.key = key
+        return slot.retrievers
 
 
 @st.dialog("Video", width="large")
@@ -117,7 +195,8 @@ def search_page() -> None:
         st.error("Set SEARCH_MODELS_DIR to the folder with one folder per model. See docs/search-ui.md.")
         return
     try:
-        ready = [profile.name for profile in ready_profiles(qdrant(qdrant_url), models_dir, tuple(SECTIONS))]
+        ready = [profile.name for profile in ready_profiles(qdrant(qdrant_url), models_dir, tuple(SECTIONS),
+                                                            include_candidates=candidates_enabled())]
     except Exception as error:  # Qdrant down or unreachable; any client error ends here
         st.error(f"Search is not working: can't reach Qdrant at {qdrant_url}: {error}")
         return
@@ -127,15 +206,21 @@ def search_page() -> None:
         return
     preferred = os.getenv("SEARCH_PROFILE") or "mpnet"
     profile = st.radio("Model", ready, index=ready.index(preferred) if preferred in ready else 0, horizontal=True,
-                       key="model", help="The question is embedded with this model and searched in its index only.")
+                       key="model", format_func=lambda name: f"{name} (candidate)" if is_candidate(name) else name,
+                       help="The question is embedded with this model and searched in its index only. "
+                            "A (candidate) model is under test and has no measured minimum score.")
     # One box per model (its own key), so each model keeps its own value when you switch between them.
-    # Scores of different models can't be compared, so each starts at its own measured cutoff.
-    default = PROFILES[profile].min_score
+    # Scores of different models can't be compared, so each starts at its own measured cutoff (a candidate at 0.00).
+    default = CANDIDATE_MIN_SCORE if is_candidate(profile) else PROFILES[profile].min_score
+    if is_candidate(profile):
+        st.warning(f"{profile} is a candidate under test: no minimum score has been measured for it, so the box "
+                   f"starts at {CANDIDATE_MIN_SCORE:.2f} and every result is shown. Its scores can't be compared "
+                   "with another model's. See docs/comparisons/embedding-models.md.")
     score_box, max_box, _ = st.columns([1, 1, 3])
     min_score = score_box.number_input(f"Minimum score ({profile})", 0.0, 1.0, default, 0.01, format="%.2f",
                                  key=f"min_score-{profile}",
                                  help="Results below this score are hidden.")
-    # Shared by both models: how many cards fit is about the screen, not the model.
+    # Shared by all models: how many cards fit is about the screen, not the model.
     max_items = max_box.number_input("Max results", 1, 100, MAX_ITEMS, 1, key="max_items",
                                      help="Top results shown in each column, after the minimum score cutoff.")
     if min_score != default and st.button(f"Reset to {default:.2f}"):

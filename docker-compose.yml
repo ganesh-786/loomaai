@@ -15,7 +15,8 @@ services:
       - MONGO_DB=looma
       - DATADIR=/app/data/files
       - SEARCH_PROFILE=${SEARCH_PROFILE:-mpnet}
-      - SEARCH_MODELS_DIR=/models # one folder per model inside (mpnet, e5-small)
+      - SEARCH_MODELS_DIR=/models # one folder per model inside, named as in embedding_profiles.py (mpnet, e5-small, ...)
+      - SEARCH_SHOW_CANDIDATES=${SEARCH_SHOW_CANDIDATES:-0} # 1: also offer models under test, with no cutoff (docs/search-ui.md)
       - CONTENT_BASE_URL=${CONTENT_BASE_URL:-}
       - OLLAMA_URL=http://looma-ollama:11434
     image: loomaai:latest

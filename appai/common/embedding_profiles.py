@@ -14,6 +14,10 @@ import os
 from dataclasses import dataclass
 
 ONNX, SENTENCE_TRANSFORMERS = "onnx", "sentence-transformers"
+# How an ONNX model's token vectors become one vector: the mean of all tokens, or the first token (CLS). It must be
+# the pooling the model was trained with (its 1_Pooling/config.json); a wrong one raises no error, it only makes the
+# vectors worse.
+MEAN, CLS = "mean", "cls"
 
 
 @dataclass(frozen=True)
@@ -34,6 +38,11 @@ class Profile:
     # Lowest cosine score search keeps. Scores of different models can't be compared, so each model has its own,
     # measured on its own results (docs/retrieval.md). None: not measured yet, so search doesn't offer the model.
     min_score: float | None = None
+    pooling: str = MEAN  # ONNX models only; sentence-transformers models read their own pooling config
+
+    def __post_init__(self):
+        if self.pooling not in (MEAN, CLS):
+            raise ValueError(f"{self.name}: pooling {self.pooling!r} is not {MEAN} or {CLS}")
 
 
 # e5-small's cutoff is provisional and a weak filter: its off-topic scores overlap its on-topic ones.
@@ -60,6 +69,35 @@ PROFILES = {profile.name: profile for profile in (
                "tokenizer_config.json": "67f2ff7e223518e729869bb3a70f0caf8368fe549383fc11cfe2dfb42fffc268",
                "special_tokens_map.json": "9ef40e9c160511bf3f46ceb71f1471dafa1e9473d5120bb816c36b2efa75f8ba"},
         packages=("langchain-huggingface", "sentence-transformers", "transformers", "torch"), min_score=0.40),
+    # Candidates under test (docs/comparisons/embedding-models.md). The files are the repos' onnx/model.onnx (saved as
+    # model.fp32.onnx) and tokenizer.json at the pinned revision, checked against the Hub's sha256 on 2026-12-02. No
+    # cutoff yet, so search doesn't offer them; the golden-set evaluation scores them without one.
+    Profile(
+        name="e5-base", repo="intfloat/multilingual-e5-base", revision="d128750597153bb5987e10b1c3493a34e5a4502a",
+        license="mit", runtime=ONNX, dims=768, max_tokens=512, passage_prefix="passage: ", query_prefix="query: ",
+        files={"model.fp32.onnx": "84a4d426f7e87a6bf5bf195f0bae2c4a7d15f675b23ca96f42fab8326d7a77aa",
+               "tokenizer.json": "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626"},
+        packages=("onnxruntime",)),
+    # Trained on 128 tokens (sentence_bert_config.json max_seq_length), so its chunks are smaller than the others'.
+    Profile(
+        name="minilm-l12", repo="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        revision="e8f8c211226b894fcb81acc59f3b34ba3efd5f42", license="apache-2.0", runtime=ONNX, dims=384,
+        max_tokens=128, passage_prefix="", query_prefix="",
+        files={"model.fp32.onnx": "10f7a088420252b26caf819236ca2c9d2987afd0fc06fec7553b542a5655a05a",
+               "tokenizer.json": "2c3387be76557bd40970cec13153b3bbf80407865484b209e655e5e4729076b8"},
+        packages=("onnxruntime",)),
+    # The weights are in model.onnx_data, which model.fp32.onnx loads by that name. tokenizer.json is the onnx/
+    # folder's copy, which differs from the repo root's. Constant_7_attr__value is a small git file with no Hub sha256;
+    # its hash here was taken after download (size matched the Hub's 65,552 bytes). The model's 8,192-token limit is
+    # not used: chunks are 200 tokens like e5's.
+    Profile(
+        name="bge-m3", repo="BAAI/bge-m3", revision="5617a9f61b028005a4858fdac845db406aefb181", license="mit",
+        runtime=ONNX, dims=1024, max_tokens=8192, passage_prefix="", query_prefix="", pooling=CLS,
+        files={"model.fp32.onnx": "f84251230831afb359ab26d9fd37d5936d4d9bb5d1d5410e66442f630f24435b",
+               "model.onnx_data": "1eebfb28493f67bba03ce0ef64bfdc7fc5a3bd9d7493f818bb1d78cd798416b4",
+               "Constant_7_attr__value": "cdf16f72c5d07b36484056e601ed9687f78477e5d85cee85a34f2406b7fb5906",
+               "tokenizer.json": "6710678b12670bc442b99edc952c4d996ae309a7020c1fa0096dd245c2faf790"},
+        packages=("onnxruntime",)),
 )}
 
 

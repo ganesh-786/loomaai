@@ -161,15 +161,26 @@ def build_retriever(client: QdrantClient, source_type: str, profile: Profile, mo
     return build_retrievers(client, (source_type,), profile, model_dir, min_score, **limits)[source_type]
 
 
-def ready_profiles(client: QdrantClient, models_dir: str, source_types: tuple[str, ...]) -> list[Profile]:
+def ready_profiles(client: QdrantClient, models_dir: str, source_types: tuple[str, ...],
+                   include_candidates: bool = False) -> list[Profile]:
     """The models a search can use, in PROFILES order.
 
     A model is ready when it has a cutoff, all its pinned files are in <models_dir>/<name>, and at least one of the
     kinds has its collection in Qdrant. The files are only checked to exist here; build_retrievers() checks their
     hashes when the model is loaded, so listing stays fast.
+
+    Args:
+        client: Qdrant.
+        models_dir: folder with one folder per model.
+        source_types: "video", "pdf" or both; one stored kind is enough.
+        include_candidates: also list models under test, which have no measured cutoff (min_score None). Their caller
+            must then give build_retrievers() a cutoff. Off by default, so only measured models are offered.
+
+    Returns:
+        The ready models, in PROFILES order.
     """
     stored = {collection.name for collection in client.get_collections().collections}
     return [profile for profile in PROFILES.values()
-            if profile.min_score is not None
+            if (profile.min_score is not None or include_candidates)
             and all(os.path.isfile(os.path.join(models_dir, profile.name, name)) for name in profile.files)
             and any(collection_name(kind, profile) in stored for kind in source_types)]

@@ -148,13 +148,17 @@ def sweep(hits: list[Hit], queries: list[Query]) -> list[dict]:
 
 
 def best_cutoff(rows: list[dict]) -> tuple[float, float, float] | None:
-    """The cutoff with the highest found + rejected, from sweep() rows: (lowest, highest, best sum).
+    """The cutoff with the highest top1 + rejected, from sweep() rows: (lowest, highest, best sum).
 
+    top1 (the first result shown is from the expected chapter), not found (anything shown): a cutoff that shows a
+    wrong chapter must not score as well as one that shows the right one.
+    The cutoff is chosen on the questions it is scored on, so the sum is optimistic. Choose it on a development set
+    and report it on questions it was not chosen on.
     Several cutoffs often tie; the range of tied ones is returned, so the choice inside it stays with a person.
     None when the rows have no on-topic or no off-topic questions.
     """
-    sums = [(row["cutoff"], row["found"] + row["rejected"]) for row in rows
-            if row["found"] is not None and row["rejected"] is not None]
+    sums = [(row["cutoff"], row["top1"] + row["rejected"]) for row in rows
+            if row["top1"] is not None and row["rejected"] is not None]
     if not sums:
         return None
     best = max(total for _, total in sums)

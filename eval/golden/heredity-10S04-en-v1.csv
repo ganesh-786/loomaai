@@ -1,0 +1,39 @@
+id,type,lang,query,expect_ch
+K01,keyword,en,Heredity,10S04
+K02,keyword,en,Genetics,10S04
+K03,keyword,en,Gene,10S04
+K04,keyword,en,Chromosome,10S04
+K05,keyword,en,DNA,10S04
+K06,keyword,en,Dominant traits,10S04
+K07,keyword,en,Recessive traits,10S04
+K08,keyword,en,Mendel's experiment,10S04
+K09,keyword,en,Sex determination,10S04
+K10,keyword,en,Genetic variation,10S04
+T01,textbook,en,What is heredity?,10S04
+T02,textbook,en,Define genetics.,10S04
+T03,textbook,en,What is a gene?,10S04
+T04,textbook,en,What is the role of chromosomes in heredity?,10S04
+T05,textbook,en,Differentiate between dominant and recessive traits.,10S04
+T06,textbook,en,Describe Mendel's experiment on pea plants.,10S04
+T07,textbook,en,How is the sex of a human child determined?,10S04
+T08,textbook,en,What is genetic variation?,10S04
+T09,textbook,en,What is the difference between heredity and variation?,10S04
+T10,textbook,en,Why are genes important in heredity?,10S04
+S01,student,en,Why do children look like their parents?,10S04
+S02,student,en,How do parents pass their qualities to their children?,10S04
+S03,student,en,Why do some children have their father's eyes?,10S04
+S04,student,en,Can a child look different from both parents?,10S04
+S05,student,en,Why are brothers and sisters not exactly alike?,10S04
+S06,student,en,How does a baby get its mother's and father's characteristics?,10S04
+S07,student,en,Why do some family members have curly hair while others have straight hair?,10S04
+S08,student,en,Does a child inherit all characteristics from its parents?,10S04
+S09,student,en,Why do children from the same family look different?,10S04
+S10,student,en,How are characteristics transferred from one generation to another?,10S04
+N01,offtopic,en,How do planets cook rice?,
+N02,offtopic,en,Who was the first king of Nepal?,
+N03,offtopic,en,How do I calculate the area of a triangle?,
+N04,offtopic,en,What caused the Second World War?,
+N05,offtopic,en,How can I make a chocolate cake?,
+N06,offtopic,en,Why does the moon need a mobile phone?,
+N07,offtopic,en,What is the capital city of Japan?,
+N08,offtopic,en,How do I repair a computer keyboard?,

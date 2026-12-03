@@ -1,0 +1,54 @@
+# Testing
+
+For developers changing loomaai: how to run the tests and the golden-set evaluation, and the latest results.
+
+Last verified: 2026-12-03: tests run on `013b41a6` plus the changes of this branch (see "Latest results")
+
+## Unit tests
+The tests use Python's `unittest` (no extra package) and need no MongoDB, Qdrant or network. They live in `tests/`,
+which is kept local for now and is not in the repository.
+
+From the Looma-AI folder:
+```bash
+env/bin/python -m unittest discover -s tests -t .
+```
+One file only, such as the golden-set evaluation tests:
+```bash
+env/bin/python -m unittest tests.common.test_rank_metrics tests.common.test_golden_labels \
+  tests.common.test_regex_baseline tests.common.test_golden_eval
+```
+Integration tests under `tests/integration` are skipped unless their settings are given (see each file's docstring).
+
+The tests have only been run inside the app image, because there is no local `env/` on the dev machine. The Search
+page tests (`tests/pages/`) need Streamlit, which is in that image:
+```bash
+docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/work -w /work \
+  --entrypoint /app/.venv/bin/python loomaai:latest -m unittest discover -s tests -t .
+```
+
+The Search page integration test runs the real page and models against the evaluation Qdrant, read-only and
+offline, under a 3 GB memory cap (start Qdrant first with `docker start looma-qdrant-eval`):
+```bash
+docker run --rm --network loomanet --memory 3g --memory-swap 3g -e PYTHONUNBUFFERED=1 -e PYTHONDONTWRITEBYTECODE=1 \
+  -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 -e INTEGRATION=1 \
+  -e SEARCH_IT_QDRANT_URL=http://looma-qdrant-eval:6333 -e SEARCH_MODELS_DIR=/models \
+  -v "$PWD":/work:ro -v "$HOME/models":/models:ro -w /work --entrypoint /app/.venv/bin/python loomaai:latest \
+  -u -m unittest -v tests.integration.test_search_page_eval
+```
+`SEARCH_IT_MODELS="e5-small e5-base"` picks the models and their order.
+
+## Golden-set evaluation
+How to run it and read the output: [golden-eval.md](golden-eval.md). Experiment records: [experiments/](experiments/).
+Model scorecard: [comparisons/embedding-models.md](comparisons/embedding-models.md).
+
+## Latest results
+| Date | Commit | Command | Passed | Failed | Skipped | Notes |
+|---|---|---|---|---|---|---|
+| 2026-12-03 | `013b41a6` + uncommitted changes, after the candidates' video collections were indexed | Search page integration test (above), now requiring videos and PDFs; `SEARCH_IT_MODELS="e5-small e5-base minilm-l12 bge-m3 mpnet e5-small"`, 3 GB cap | 1 | 0 | 0 | every model shows videos (candidates 10 / 10, e5-small 1 / 1, mpnet 8 / 1 at their cutoffs); rebuild gate R1 235/235 and 216/216: [search-ui.md](search-ui.md#candidate-videos-rebuilt-input) |
+| 2026-12-03 | `013b41a6` + uncommitted changes: Search page candidate models, one model in memory | Search page integration test (above), `SEARCH_IT_MODELS="e5-small e5-base minilm-l12 bge-m3 mpnet e5-small"`, 3 GB cap | 1 | 0 | 0 | not the gate: all 5 models load and find PDFs in this order; memory per model in [search-ui.md](search-ui.md#memory-one-model-at-a-time) (not Box numbers) |
+| 2026-12-03 | same | Search page integration test (above), all 5 models in PROFILES order, 3 GB cap | 0 | 1 | 0 | **gate failed** (fixed before the run): OOM-killed loading e5-base after mpnet. Cause measured: torch import keeps about 730 MiB; an ONNX load peaks at about 2x its file size. Safe behavior and workaround: [search-ui.md](search-ui.md#memory-one-model-at-a-time) |
+| 2026-12-03 | same | `python -m unittest discover -s tests -t .` (image command above) | 391 | 0 | 37 | 21 new unit tests (`tests/common/test_retrieval.py` 8, `tests/pages/test_search_page.py` 13). Before the code they test, the new tests failed (the old-model-released test with `[True, True]`). The `malloc_trim` tests were written after the code, and removing the call makes them fail (checked on a copy of the page). The extra skip is the new integration test, which skips without its settings |
+| 2026-12-02 | `013b41a6` + uncommitted changes: `--kinds` option in `eval_golden.py` | `python -m unittest discover -s tests -t .` | 369 | 0 | 36 | same setup; the 2 new `--kinds` tests failed before the code change |
+| 2026-12-02 | `013b41a6` + uncommitted changes: 3 candidate profiles, CLS pooling, evaluation of models without a cutoff | `python -m unittest discover -s tests -t .` | 367 | 0 | 36 | same setup; the CLS-pooling test failed before the code change. Re-embedding the 1,104 e5-small corpus chunks gave a byte-identical `vectors.npy` (sha256 `d0154574…`), so mean pooling is unchanged |
+| 2026-12-02 | `013b41a6` + uncommitted changes, after the `ch_id` fix in `regex_baseline.py` | `python -m unittest discover -s tests -t .` | 360 | 0 | 36 | same setup; the added test failed before the fix |
+| 2026-12-02 | `013b41a6` + uncommitted changes | `python -m unittest discover -s tests -t .` | 359 | 0 | 36 | `loomaai:latest`, `--network none`, onnxruntime 1.31.1 on `PYTHONPATH`; skips are integration tests without their settings; 65 of the 359 are the new golden-eval tests |

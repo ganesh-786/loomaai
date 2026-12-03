@@ -3,12 +3,21 @@
 What: searches every question of the golden set with each model, in videos, in PDFs and in both together, then writes
 summary.md, per_question.csv, results.csv, sweep.csv and run.json to <out>/<date>_<time>_<golden set name>/.
 Why: compares the models and their cutoffs on the same questions, with numbers. See docs/golden-eval.md.
+With --labels (reviewed relevance labels, appai/common/golden_labels.py) it also ranks every system with nDCG@10,
+Recall@5/10, MRR@10 and Success@1, compares each with a reference model (paired bootstrap interval and sign test),
+lists the ten worst questions and writes labelled_per_query.jsonl. With --regex-baseline it runs Looma's current
+search (appai/common/regex_baseline.py) on the same questions as Baseline 0. Every run records search latency and
+writes checksums.sha256 of its files. Models without a cutoff yet (candidates) are scored with every result shown;
+--kinds pdf limits a run to PDFs, so models indexed only on PDFs are compared on the same content.
 How:
     python -m appai.cli.eval_golden <golden.csv> --models-dir <models folder> --out <results folder>
-Inputs: the golden set CSV (id, type, lang, query, expect_ch), the models folder, Qdrant with the chunks stored.
+        [--kinds pdf] [--labels <labels.jsonl> --labels-sha256 <frozen hash>] [--regex-baseline]
+Inputs: the golden set CSV (id, type, lang, query, expect_ch), the models folder, Qdrant with the chunks stored;
+optionally the labels file and the local looma-db (read-only).
 Outputs: one new folder of results. Nothing else is changed.
-Side effects: reads local files and Qdrant; writes only the new folder. No downloads.
-Exit codes: 0 done; 1 a question can't be searched; 2 a setting is wrong or Qdrant can't be reached.
+Side effects: reads local files, Qdrant and (with --regex-baseline) MongoDB; writes only the new folder. No downloads.
+Exit codes: 0 done; 1 a question can't be searched; 2 a setting is wrong, the labels are refused, or Qdrant or
+MongoDB can't be reached.
 """
 
 import os
@@ -22,24 +31,35 @@ import hashlib
 import json
 import logging
 import statistics
+import math
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ApiException
 
+from ..common import rank_metrics
 from ..common.chunk_index import collection_name
 from ..common.chunk_sources import PDF, VIDEO
-from ..common.embedding_profiles import PROFILES
+from ..common.embedding_profiles import PROFILES, Profile
 from ..common.golden_eval import (ALL, OFFTOPIC, TYPES, Hit, Query, best_cutoff, load_golden, run_queries, score,
                                   sweep)
-from ..common.retrieval import RetrievalError, build_retrievers, ready_profiles
+from ..common.golden_labels import ANSWERABLE, Labels, load_labels
+from ..common.regex_baseline import search as regex_search
+from ..common.retrieval import RetrievalError, SearchFilters, build_retrievers
 from .index_chunks import DEFAULT_URL, TIMEOUT
 
 logger = logging.getLogger(__name__)
 KINDS = (VIDEO, PDF)
 RATES = ("found", "top1", "top1_unlabelled", "top1_wrong", "top3", "shown_right", "unlabelled", "rejected")
+REGEX = "regex"  # Baseline 0's system name in the labelled results
+DEFAULT_MONGO_URI = "mongodb://localhost:47017"  # the port Looma-II publishes looma-db on (Makefile MONGO_URI)
+LABELLED_METRICS = ("ndcg@10", "recall@5", "recall@10", "mrr@10", "success@1")
+WORST = 10  # questions listed per system in "worst questions"
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -51,12 +71,24 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                         help="folder with one folder per model (default: SEARCH_MODELS_DIR)")
     parser.add_argument("--models", nargs="+", choices=sorted(PROFILES),
                         help="models to score (default: every ready model)")
+    parser.add_argument("--kinds", nargs="+", choices=KINDS, default=list(KINDS),
+                        help="kinds of content to search (default: video pdf); such as --kinds pdf to compare models "
+                             "that have only PDF collections")
     parser.add_argument("--top-k", type=int, default=10, help="results kept per question and kind (default 10)")
     parser.add_argument("--url", default=os.getenv("QDRANT_URL") or DEFAULT_URL, help="Qdrant (default: QDRANT_URL)")
     parser.add_argument("--cutoff", action="append", default=[], metavar="MODEL[:LANG]=SCORE",
                         help="cutoff to test instead of the model's own, for this run only; repeat it, such as "
                              "--cutoff e5-small=0.84 --cutoff e5-small:ne=0.82 --cutoff mpnet=0.35")
+    parser.add_argument("--labels", help="reviewed relevance labels (JSONL, docs/golden-eval.md); adds ranking metrics")
+    parser.add_argument("--labels-sha256", help="the hash the labels were frozen with; a changed file is refused")
+    parser.add_argument("--reference", help="model the others are compared with (default: the first model)")
+    parser.add_argument("--regex-baseline", action="store_true",
+                        help="also run Looma's current title search (read-only, local looma-db) as Baseline 0")
+    parser.add_argument("--mongo-uri", default=os.getenv("MONGO_URI") or DEFAULT_MONGO_URI,
+                        help="MongoDB for --regex-baseline (default: MONGO_URI or the local looma-db)")
+    parser.add_argument("--mongo-db", default="looma", help="database for --regex-baseline (default: looma)")
     args = parser.parse_args(argv)
+    args.kinds = tuple(kind for kind in KINDS if kind in args.kinds)  # fixed order, no repeats
     try:
         args.cutoffs = parse_cutoffs(args.cutoff)
     except ValueError as error:
@@ -65,6 +97,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         parser.error("give --models-dir or set SEARCH_MODELS_DIR")
     if args.top_k < 3:
         parser.error("--top-k must be at least 3")
+    if args.labels_sha256 and not args.labels:
+        parser.error("--labels-sha256 needs --labels")
+    if args.reference and args.reference not in PROFILES:
+        parser.error(f"--reference must be one of {', '.join(sorted(PROFILES))}")
     return args
 
 
@@ -92,22 +128,35 @@ class Cutoffs:
     def __init__(self, given: dict[tuple[str, str | None], float]):
         self.given = given
 
-    def of(self, model: str, lang: str | None) -> float:
-        """The cutoff for a model's questions in lang (None: the model's cutoff for any language)."""
+    def of(self, model: str, lang: str | None) -> float | None:
+        """The cutoff for a model's questions in lang (None: the model's cutoff for any language).
+
+        Returns None when the model has no cutoff yet (a candidate under test): every hit then counts as shown.
+        """
         for key in ((model, lang), (model, None)):
             if key in self.given:
                 return self.given[key]
         return PROFILES[model].min_score
 
     def label(self, model: str, langs: list[str]) -> str:
-        """Such as "0.84 (ne 0.82)": the model's cutoff, then the languages that differ from it."""
+        """Such as "0.84 (ne 0.82)": the model's cutoff, then the languages that differ from it; "none" if not set."""
         base = self.of(model, None)
-        others = [f"{lang} {self.of(model, lang):.2f}" for lang in langs if self.of(model, lang) != base]
-        return f"{base:.2f}" + (f" ({', '.join(others)})" if others else "")
+        others = [f"{lang} {cutoff_text(self.of(model, lang))}" for lang in langs if self.of(model, lang) != base]
+        return cutoff_text(base) + (f" ({', '.join(others)})" if others else "")
+
+    def keeps(self, hit: Hit) -> bool:
+        """Whether a hit is at or above its cutoff. A model with no cutoff keeps every hit."""
+        cutoff = self.of(hit.model, hit.query.lang)
+        return cutoff is None or hit.score >= cutoff
 
     def shown(self, hits: list[Hit]) -> list[Hit]:
         """The hits at or above their cutoff. Score them with score(..., SHOW_ALL)."""
-        return [hit for hit in hits if hit.score >= self.of(hit.model, hit.query.lang)]
+        return [hit for hit in hits if self.keeps(hit)]
+
+
+def cutoff_text(cutoff: float | None) -> str:
+    """A cutoff for the report: two decimals, or "none" for a model that has none yet."""
+    return "none" if cutoff is None else f"{cutoff:.2f}"
 
 
 SHOW_ALL = -1.0  # score() cutoff that keeps every hit given to it
@@ -153,7 +202,7 @@ def results_rows(hits: list[Hit], cutoffs: Cutoffs) -> list[dict]:
     """results.csv: every result of every question, before any cutoff."""
     return [{"model": hit.model, "kind": hit.kind, "id": hit.query.id, "type": hit.query.type, "lang": hit.query.lang,
              "query": hit.query.query, "rank": hit.rank, "score": f"{hit.score:.4f}",
-             "shown_at_default": "yes" if hit.score >= cutoffs.of(hit.model, hit.query.lang) else "no", "match": hit.match,
+             "shown_at_default": "yes" if cutoffs.keeps(hit) else "no", "match": hit.match,
              "title": hit.title, "ch_id": " ".join(hit.ch_id), "item_id": hit.item_id} for hit in hits]
 
 
@@ -174,18 +223,19 @@ def per_question_rows(hits: list[Hit], queries: list[Query], models: list[str], 
                 verdict = {"yes": "pass", "no": "fail (wrong chapter)", "unlabelled": "unknown (no chapter)"}[
                     shown[0].match]
             rows.append({"id": query.id, "type": query.type, "lang": query.lang, "query": query.query,
-                         "model": model, "cutoff": cutoffs.of(model, query.lang), "verdict": verdict,
+                         "model": model, "cutoff": cutoff_text(cutoffs.of(model, query.lang)), "verdict": verdict,
                          "shown": len(shown), "top_score": f"{top.score:.4f}" if top else "",
                          "top_kind": top.kind if top else "", "top_title": top.title if top else "",
                          "top_match": top.match if top else ""})
     return rows
 
 
-def sweep_rows(hits: list[Hit], queries: list[Query], models: list[str], langs: list[str]) -> list[dict]:
-    """sweep.csv: the rates at every cutoff, per model, kind and language ('all' = both)."""
+def sweep_rows(hits: list[Hit], queries: list[Query], models: list[str], langs: list[str],
+               kinds: tuple[str, ...] = KINDS) -> list[dict]:
+    """sweep.csv: the rates at every cutoff, per model, kind searched and language ('all' = both)."""
     rows = []
     for model in models:
-        for kind in (ALL, *KINDS):
+        for kind in (ALL, *kinds):
             for lang in (None, *langs):
                 for row in sweep(*subset(hits, queries, model, kind, lang)):
                     rows.append({"model": model, "kind": kind, "lang": lang or "all", "cutoff": f"{row['cutoff']:.2f}",
@@ -200,7 +250,7 @@ def summary(hits: list[Hit], queries: list[Query], models: list[str], langs: lis
     """summary.md: the tables a person reads first."""
     lines = [f"# Golden set results: {run['golden']['name']}", "",
              f"Run {run['started']}. {len(queries)} questions ({', '.join(f'{lang} {sum(q.lang == lang for q in queries)}' for lang in langs)}), "
-             f"top {run['top_k']} results kept per question. Models and default cutoffs: "
+             f"top {run['top_k']} results kept per question; kinds searched: {', '.join(run.get('kinds', KINDS))}. Models and default cutoffs: "
              + ", ".join(f"{model} {cutoffs.label(model, langs)}" for model in models) + ". A language in brackets has "
              "its own cutoff." + (" Cutoffs given with --cutoff, for this test only: "
                                   + ", ".join(sorted(run["cutoff_args"])) + "." if run["cutoff_args"] else ""), "",
@@ -215,7 +265,7 @@ def summary(hits: list[Hit], queries: list[Query], models: list[str], langs: lis
               "| rejected (off-topic) |", "|---|---|---|---|---|---|---|---|---|"]
     for model in models:
         for lang in langs:
-            for kind in (ALL, *KINDS):
+            for kind in (ALL, *run.get("kinds", KINDS)):
                 part = subset(hits, queries, model, kind, lang)
                 rates = score(cutoffs.shown(part[0]), part[1], SHOW_ALL)
                 on_topic = rates["on_topic"]
@@ -259,8 +309,10 @@ def summary(hits: list[Hit], queries: list[Query], models: list[str], langs: lis
                          f"{statistics.median(off):.3f} | {max(off):.3f} | {gap} |")
 
     lines += ["", "## 4. Suggested cutoff", "",
-              "The cutoff with the most *found + rejected* (videos and PDFs together). Tied cutoffs are shown as a "
-              "range. This is a starting point for a person to choose, not a decision; see sweep.csv for every cutoff.",
+              "The cutoff with the most *top1 right + rejected* (videos and PDFs together). Tied cutoffs are shown as "
+              "a range. It is chosen on these same questions, so its rates are optimistic: choose it on development "
+              "questions and report it on others. This is a starting point for a person to choose, not a decision; "
+              "see sweep.csv for every cutoff.",
               "", "| Model | Lang | default | found / rejected at default | best range | found / rejected at best |",
               "|---|---|---|---|---|---|"]
     for model in models:
@@ -272,7 +324,7 @@ def summary(hits: list[Hit], queries: list[Query], models: list[str], langs: lis
                 continue
             low, high, _ = best
             now, at_best = score(cutoffs.shown(part[0]), part[1], SHOW_ALL), score(*part, low)
-            label = cutoffs.label(model, langs) if lang is None else f"{cutoffs.of(model, lang):.2f}"
+            label = cutoffs.label(model, langs) if lang is None else cutoff_text(cutoffs.of(model, lang))
             lines.append(f"| {model} | {lang or 'all'} | {label} | {pct(now['found'])} / "
                          f"{pct(now['rejected'])} | {low:.2f}–{high:.2f} | {pct(at_best['found'])} / "
                          f"{pct(at_best['rejected'])} |")
@@ -283,6 +335,170 @@ def summary(hits: list[Hit], queries: list[Query], models: list[str], langs: lis
               "- `sweep.csv`: the rates at every cutoff from 0.00 to 1.00, per model, kind and language.",
               "- `run.json`: what was used: golden set hash, models, Qdrant collections, code commit.", ""]
     return "\n".join(lines)
+
+
+class TimedRetriever:
+    """A Retriever that records how long each search takes, in milliseconds (query embedding and Qdrant together)."""
+
+    def __init__(self, inner, times: list[float]):
+        """Args: the retriever to wrap; the list each search time is appended to."""
+        self._inner, self._times = inner, times
+
+    def search(self, question: str, filters: SearchFilters = SearchFilters(), min_score: float | None = None,
+               items: int | None = None):
+        """See appai.common.retrieval.Retriever."""
+        start = time.perf_counter()
+        try:
+            return self._inner.search(question, filters, min_score, items)
+        finally:
+            self._times.append((time.perf_counter() - start) * 1000)
+
+
+def percentile(values: list[float], share: float) -> float:
+    """Nearest-rank percentile, such as share 0.95 for p95. With few values p95 is close to the slowest one."""
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(share * len(ordered)) - 1)]
+
+
+def model_rankings(hits: list[Hit], model: str) -> dict[tuple[str, str], list[str]]:
+    """Item ids of each question, best first, videos and PDFs together, before any cutoff."""
+    ranked: dict[tuple[str, str], list[str]] = {}
+    for hit in sorted((hit for hit in hits if hit.model == model and hit.kind == ALL), key=lambda hit: hit.rank):
+        ranked.setdefault((hit.query.id, hit.query.lang), []).append(hit.item_id)
+    return ranked
+
+
+def regex_rankings(collection, queries: list[Query], top_k: int,
+                   times: list[float]) -> tuple[dict[tuple[str, str], list[str]], dict[str, str]]:
+    """Baseline 0: Looma's title search for each question, in Looma's order (by title). Returns rankings and titles."""
+    ranked, titles = {}, {}
+    for query in queries:
+        start = time.perf_counter()
+        found = regex_search(collection, query.query, limit=top_k)
+        times.append((time.perf_counter() - start) * 1000)
+        ranked[query.id, query.lang] = [hit.item_id for hit in found]
+        titles.update({hit.item_id: hit.title for hit in found})
+    return ranked, titles
+
+
+def query_metrics(ranked: list[str], grades: dict[str, int]) -> dict:
+    """The ranking metrics of one answerable question."""
+    return {"ndcg@10": rank_metrics.ndcg_at_k(ranked, grades, 10),
+            "recall@5": rank_metrics.recall_at_k(ranked, grades, 5),
+            "recall@10": rank_metrics.recall_at_k(ranked, grades, 10),
+            "mrr@10": rank_metrics.reciprocal_rank(ranked, grades, 10),
+            "success@1": rank_metrics.success_at_k(ranked, grades, 1),
+            "unjudged@10": rank_metrics.unjudged_at_k(ranked, grades, 10)}
+
+
+def labelled_rows(systems: dict[str, dict[tuple[str, str], list[str]]], queries: list[Query], labels: Labels,
+                  titles: dict[str, str]) -> list[dict]:
+    """labelled_per_query.jsonl: one row per system and question, with its first ten results and their grades.
+    Metrics are added for answerable questions only; for the others no relevant result exists."""
+    rows = []
+    for system, ranked in systems.items():
+        for query in queries:
+            label = labels.queries[query.id, query.lang]
+            ranking = ranked.get((query.id, query.lang), [])
+            row = {"system": system, "id": query.id, "lang": query.lang, "type": query.type, "query": query.query,
+                   "answer": label.answer,
+                   "top": [{"rank": rank, "item_id": item, "title": titles.get(item, ""),
+                            "grade": label.grades.get(item)} for rank, item in enumerate(ranking[:10], start=1)]}
+            if label.answer == ANSWERABLE:
+                row.update(query_metrics(ranking, label.grades))
+            rows.append(row)
+    return rows
+
+
+def mean(values: list[float]) -> float | None:
+    """Mean, or None for an empty list."""
+    return sum(values) / len(values) if values else None
+
+
+def labelled_section(rows: list[dict], systems: list[str], reference: str, langs: list[str], labels: Labels) -> list[str]:
+    """summary.md section 5: ranking quality against the reviewed labels, the paired comparison and the worst
+    questions."""
+    answerable = [row for row in rows if row["answer"] == ANSWERABLE]
+
+    def fmt(value: float | None) -> str:
+        return "–" if value is None else f"{value:.3f}"
+
+    lines = ["", "## 5. Against reviewed labels", "",
+             f"Labels `{os.path.basename(labels.path)}`, sha256 `{labels.sha256}`. Rankings are taken before any "
+             "cutoff, videos and PDFs together, and only answerable questions are scored. Grade 2 answers the "
+             "question, 1 is related; nDCG@10 uses both, the other metrics count grade 1 or 2 as relevant. "
+             "*unjudged*: results with no label, counted as not relevant (a high count makes the row unreliable).", "",
+             "| System | Lang | Type | n | nDCG@10 | Recall@5 | Recall@10 | MRR@10 | Success@1 | unjudged in top 10 |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for system in systems:
+        for lang in langs:
+            for kind_of in (*[t for t in TYPES if t != OFFTOPIC], "all"):
+                part = [row for row in answerable if row["system"] == system and row["lang"] == lang
+                        and kind_of in ("all", row["type"])]
+                if not part:
+                    continue
+                means = [fmt(mean([row[name] for row in part if row[name] is not None])) for name in LABELLED_METRICS]
+                lines.append(f"| {system} | {lang} | {kind_of} | {len(part)} | {' | '.join(means)} | "
+                             f"{sum(row['unjudged@10'] for row in part)} |")
+
+    lines += ["", f"### Compared with {reference} (nDCG@10, answerable questions)", "",
+              "Paired over the same questions. The interval is a 95% bootstrap interval of the mean difference "
+              "(10,000 resamples, seed 0); when it contains 0, no difference is shown at this sample size.", "",
+              "| System | Lang | n | mean difference | 95% interval | higher / lower / tied | sign test p | verdict |",
+              "|---|---|---|---|---|---|---|---|"]
+    for system in systems:
+        if system == reference:
+            continue
+        for lang in langs:
+            ours = {row["id"]: row["ndcg@10"] for row in answerable if row["system"] == system and row["lang"] == lang}
+            theirs = {row["id"]: row["ndcg@10"] for row in answerable
+                      if row["system"] == reference and row["lang"] == lang}
+            ids = sorted(set(ours) & set(theirs))
+            if not ids:
+                continue
+            a, b = [ours[i] for i in ids], [theirs[i] for i in ids]
+            diff, low, high = rank_metrics.paired_bootstrap_ci(a, b)
+            higher, lower, tied, p = rank_metrics.sign_test(a, b)
+            verdict = "higher" if low > 0 else "lower" if high < 0 else "no difference shown"
+            lines.append(f"| {system} | {lang} | {len(ids)} | {diff:+.3f} | [{low:+.3f}, {high:+.3f}] | "
+                         f"{higher} / {lower} / {tied} | {p:.3f} | {verdict} |")
+
+    lines += ["", f"### {WORST} worst questions per system (nDCG@10)", "",
+              "| System | Question | nDCG@10 | first three results (grade) |", "|---|---|---|---|"]
+    for system in systems:
+        part = sorted((row for row in answerable if row["system"] == system), key=lambda row: (row["ndcg@10"], row["id"]))
+        for row in part[:WORST]:
+            first = "; ".join(f"{hit['title'] or hit['item_id']} ({'unjudged' if hit['grade'] is None else hit['grade']})"
+                              for hit in row["top"][:3]) or "nothing returned"
+            lines.append(f"| {system} | {row['id']} {row['lang']}: {row['query']} | {fmt(row['ndcg@10'])} | {first} |")
+    return lines
+
+
+def latency_section(times: dict[str, list[float]]) -> list[str]:
+    """summary.md section 6: search time per system. Dev-machine numbers, not Box numbers."""
+    lines = ["", "## 6. Search time (this machine: not Box numbers)", "",
+             "One model search embeds the question and queries one kind (videos or PDFs); one regex search is one "
+             "MongoDB query. With fewer than 100 searches, p95 is close to the slowest one.", "",
+             "| System | searches | p50 ms | p95 ms |", "|---|---|---|---|"]
+    for system, values in times.items():
+        if values:
+            lines.append(f"| {system} | {len(values)} | {percentile(values, 0.5):.1f} | {percentile(values, 0.95):.1f} |")
+    return lines
+
+
+CHECKSUMS = "checksums.sha256"
+
+
+def write_checksums(out: str) -> None:
+    """checksums.sha256: the sha256 of every other file in the run folder (`sha256sum -c` format)."""
+    lines = []
+    for name in sorted(os.listdir(out)):
+        if name == CHECKSUMS:
+            continue
+        with open(os.path.join(out, name), "rb") as file:
+            lines.append(f"{hashlib.sha256(file.read()).hexdigest()}  {name}\n")
+    with open(os.path.join(out, CHECKSUMS), "w", encoding="utf-8") as file:
+        file.writelines(lines)
 
 
 def code_commit() -> str:
@@ -297,16 +513,34 @@ def code_commit() -> str:
         return "unknown"
 
 
+def scorable_profiles(client: QdrantClient, models_dir: str, kinds: tuple[str, ...] = KINDS) -> list[Profile]:
+    """The models this evaluation can score, in PROFILES order: all pinned files in <models_dir>/<name> and a
+    collection in Qdrant for at least one of the kinds.
+
+    Unlike retrieval.ready_profiles(), a cutoff is not needed: candidate models are scored here before one is chosen,
+    and run_queries() asks every search for all hits anyway. File hashes are checked when the model is loaded.
+    """
+    stored = {collection.name for collection in client.get_collections().collections}
+    return [profile for profile in PROFILES.values()
+            if all(os.path.isfile(os.path.join(models_dir, profile.name, name)) for name in profile.files)
+            and any(collection_name(kind, profile) in stored for kind in kinds)]
+
+
 def run(args: argparse.Namespace) -> int:
     """Searches, scores and writes the folder; returns the exit code."""
     queries = load_golden(args.golden)
+    # Labels are checked before any search, so a refused file costs nothing.
+    labels = load_labels(args.labels, queries, args.labels_sha256) if args.labels else None
     client = QdrantClient(url=args.url, timeout=TIMEOUT)
-    ready = [profile.name for profile in ready_profiles(client, args.models_dir, KINDS)]
+    ready = [profile.name for profile in scorable_profiles(client, args.models_dir, args.kinds)]
     models = args.models or ready
     not_ready = [model for model in models if model not in ready]
     if not_ready or not models:
         raise ValueError(f"not ready: {', '.join(not_ready) or 'no model'}; each needs its files in "
                          f"{args.models_dir}/<model> and its chunks in Qdrant")
+    reference = args.reference or models[0]
+    if reference not in models:
+        raise ValueError(f"--reference {reference} is not among the models scored ({', '.join(models)})")
     langs = sorted({query.lang for query in queries})
     cutoffs = Cutoffs(args.cutoffs)
     started = datetime.now(timezone.utc).astimezone()
@@ -318,32 +552,74 @@ def run(args: argparse.Namespace) -> int:
 
     hits = []
     collections = {}
+    times: dict[str, list[float]] = {}
+    systems: dict[str, dict[tuple[str, str], list[str]]] = {}
+    titles: dict[str, str] = {}
+    regex_info = None
+    if args.regex_baseline:
+        mongo = MongoClient(args.mongo_uri, serverSelectionTimeoutMS=5000)
+        try:
+            activities = mongo[args.mongo_db]["activities"]
+            times[REGEX] = []
+            systems[REGEX], titles = regex_rankings(activities, queries, args.top_k, times[REGEX])
+            # The URI is not recorded: it could carry a password.
+            regex_info = {"mongo_db": args.mongo_db, "activities": activities.estimated_document_count(),
+                          "source": "Looma-II looma-database-utilities.php:1022-1121 (default search form)"}
+        finally:
+            mongo.close()
     for model in models:
         logger.warning("searching %d questions with %s", len(queries), model)
-        retrievers = build_retrievers(client, KINDS, PROFILES[model], os.path.join(args.models_dir, model),
-                                      chunks_per_item=1)
+        retrievers = build_retrievers(client, args.kinds, PROFILES[model], os.path.join(args.models_dir, model),
+                                      min_score=SHOW_ALL, chunks_per_item=1)
         stored = {collection.name for collection in client.get_collections().collections}
-        retrievers = {kind: retriever for kind, retriever in retrievers.items()
-                      if collection_name(kind, PROFILES[model]) in stored}
+        times[model] = []
+        retrievers = {kind: TimedRetriever(retriever, times[model]) for kind, retriever in retrievers.items()
+                      if kind in args.kinds and collection_name(kind, PROFILES[model]) in stored}
         for kind in retrievers:
             name_in_qdrant = collection_name(kind, PROFILES[model])
             collections[name_in_qdrant] = client.get_collection(name_in_qdrant).points_count
         hits += run_queries(model, retrievers, queries, args.top_k)
 
-    run_info = {"started": started.isoformat(timespec="seconds"), "code_commit": code_commit(), "top_k": args.top_k,
+    run_info = {"started": started.isoformat(timespec="seconds"), "code_commit": code_commit(), "top_k": args.top_k, "kinds": list(args.kinds),
                 "golden": {"name": name, "file": os.path.abspath(args.golden), "sha256": golden_sha,
                            "questions": len(queries)},
                 "models": {model: {"repo": PROFILES[model].repo, "revision": PROFILES[model].revision,
                                    "profile_cutoff": PROFILES[model].min_score,
                                    "cutoff_by_lang": {lang: cutoffs.of(model, lang) for lang in langs}} for model in models},
-                "qdrant": {"url": args.url, "collections": collections}, "cutoff_args": args.cutoff}
+                "qdrant": {"url": args.url, "collections": collections}, "cutoff_args": args.cutoff,
+                "labels": {"file": os.path.abspath(labels.path), "sha256": labels.sha256,
+                           "frozen_sha256_given": bool(args.labels_sha256)} if labels else None,
+                "reference": reference, "regex_baseline": regex_info,
+                "latency_ms": {system: {"searches": len(values), "p50": round(percentile(values, 0.5), 2),
+                                        "p95": round(percentile(values, 0.95), 2)}
+                               for system, values in times.items() if values},
+                "latency_note": "this machine, not Box numbers"}
     write_csv(os.path.join(out, "results.csv"), results_rows(hits, cutoffs))
     write_csv(os.path.join(out, "per_question.csv"), per_question_rows(hits, queries, models, cutoffs))
-    write_csv(os.path.join(out, "sweep.csv"), sweep_rows(hits, queries, models, langs))
+    write_csv(os.path.join(out, "sweep.csv"), sweep_rows(hits, queries, models, langs, args.kinds))
     with open(os.path.join(out, "run.json"), "w", encoding="utf-8") as file:
         json.dump(run_info, file, indent=1, ensure_ascii=False)
+    text = summary(hits, queries, models, langs, cutoffs, run_info)
+    if labels:
+        systems = {**{model: model_rankings(hits, model) for model in models}, **systems}
+        titles.update({hit.item_id: hit.title for hit in hits})
+        rows = labelled_rows(systems, queries, labels, titles)
+        with open(os.path.join(out, "labelled_per_query.jsonl"), "w", encoding="utf-8") as file:
+            file.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+        text += "\n".join(labelled_section(rows, list(systems), reference, langs, labels)) + "\n"
+    elif REGEX in systems:
+        regex_rows = [{"id": query.id, "lang": query.lang, "query": query.query, "rank": rank, "item_id": item,
+                       "title": titles.get(item, "")}
+                      for query in queries for rank, item in enumerate(systems[REGEX][query.id, query.lang], start=1)]
+        if regex_rows:
+            write_csv(os.path.join(out, "regex_results.csv"), regex_rows)
+        else:  # no question matched any title: header only
+            with open(os.path.join(out, "regex_results.csv"), "w", encoding="utf-8-sig") as file:
+                file.write("id,lang,query,rank,item_id,title\n")
+    text += "\n".join(latency_section(times)) + "\n"
     with open(os.path.join(out, "summary.md"), "w", encoding="utf-8") as file:
-        file.write(summary(hits, queries, models, langs, cutoffs, run_info))
+        file.write(text)
+    write_checksums(out)
     print(out)
     return 0
 
@@ -357,7 +633,7 @@ def main(argv: list[str] | None = None) -> int:
     except RetrievalError as error:
         logger.error("%s", error)
         return 1
-    except (ValueError, OSError, ImportError, ApiException) as error:
+    except (ValueError, OSError, ImportError, ApiException, PyMongoError) as error:
         logger.error("%s", error)
         return 2
 
