@@ -5,7 +5,7 @@ one Qdrant query: dense search, then a minimum score, grouped by item.
 Why: callers (command line, app, RAG) depend on Retriever and ItemResult only, so another method can replace the dense
 one without changing them.
 How: imported by appai/cli/search_chunks.py and the Search page. build_retriever() makes the default one;
-ready_profiles() lists the models a search can use.
+ready_profiles() lists the models a search can use; stored_items() counts the videos or PDFs a collection holds.
 Inputs: a QdrantClient with a collection of appai/cli/index_chunks.py, and the local folder of the same model.
 Outputs: ItemResult objects, best first; an empty list when nothing reaches the minimum score.
 Side effects: reads local files and Qdrant. Writes nothing.
@@ -184,3 +184,27 @@ def ready_profiles(client: QdrantClient, models_dir: str, source_types: tuple[st
             if (profile.min_score is not None or include_candidates)
             and all(os.path.isfile(os.path.join(models_dir, profile.name, name)) for name in profile.files)
             and any(collection_name(kind, profile) in stored for kind in source_types)]
+
+
+def stored_items(client: QdrantClient, source_type: str, profile: Profile) -> int | None:
+    """Counts the videos or PDFs in the model's collection of this kind (an item in two languages counts twice).
+
+    Every item's chunks are numbered from 1 with no gap (checked when they are embedded, chunk_embeddings.py), so
+    counting the chunks numbered 1 counts the items, in one exact count query, without reading the payloads.
+
+    Args:
+        client: Qdrant.
+        source_type: "video" or "pdf".
+        profile: the model whose collection is counted.
+
+    Returns:
+        The number of items; None when the collection doesn't exist.
+
+    Raises:
+        qdrant_client.http.exceptions.ApiException: Qdrant can't be reached or refuses the query.
+    """
+    name = collection_name(source_type, profile)
+    if not client.collection_exists(name):
+        return None
+    first_chunks = models.Filter(must=[models.FieldCondition(key="chunk_no", match=models.MatchValue(value=1))])
+    return client.count(name, count_filter=first_chunks, exact=True).count

@@ -2,7 +2,8 @@
 
 For developers changing loomaai: how to run the tests and the golden-set evaluation, and the latest results.
 
-Last verified: 2026-12-03: tests run on `013b41a6` plus the changes of this branch (see "Latest results")
+Last verified: 2026-12-03: tests run on `b0b433ae` plus the changes of branch `feat/p5-15-search-demo-ux` (see
+"Latest results")
 
 ## Unit tests
 The tests use Python's `unittest` (no extra package) and need no MongoDB, Qdrant or network. They live in `tests/`,
@@ -44,6 +45,11 @@ Model scorecard: [comparisons/embedding-models.md](comparisons/embedding-models.
 ## Latest results
 | Date | Commit | Command | Passed | Failed | Skipped | Notes |
 |---|---|---|---|---|---|---|
+| 2026-12-03 | `b0b433ae` + uncommitted changes: grade filter removed (index is Grade 10 only; the user's decision) | `python -m unittest discover -s tests -t .` (image command above, read-only), then the Search page integration test with `SEARCH_IT_MODELS="e5-small mpnet"`, 3 GB cap | 434 + 1 | 0 | 37 | 442 − 7 grade-filter tests (`test_retrieval.py`) − 2 grade page tests + 1 test that the page has no grade control and searches unfiltered. Integration unchanged: e5-small 1 / 1, mpnet 8 / 1, Heredity chapter first (not Box numbers) |
+| 2026-12-03 | `b0b433ae` + uncommitted changes: tester settings moved to a right column (1/4) | `python -m unittest discover -s tests -t .` (image command above, read-only), then the Search page integration test with `SEARCH_IT_MODELS="e5-small mpnet"`, 3 GB cap | 442 + 1 | 0 | 37 | 1 new layout test. First run: 2 failures, because AppTest 1.41 takes an expander with `icon=` for `st.status`; the icon is now in the label. Integration: e5-small 1 / 1, mpnet 8 / 1, Heredity chapter first (not Box numbers: 5.6 s and 12.0 s load) |
+| 2026-12-03 | `b0b433ae` + uncommitted changes: Search page demo view (`feat/p5-15-search-demo-ux`) | read-only measurement with the page's default settings (e5-small, 0.84, Max results 10, one ranked list) on the evaluation Qdrant, 38 golden questions | n/a | n/a | n/a | a check, not a gate: expected chapter shown 30/30 (rank 1: keyword 7, textbook 7, student 2); off-topic 4/8 empty; grade filter as designed; p50 80 ms, p95 134 ms (not Box numbers). Details: [search-ui.md](search-ui.md#what-the-demo-shows-today-measured) |
+| 2026-12-03 | same | Search page integration test (above), `SEARCH_IT_MODELS="e5-small mpnet"`, 3 GB cap; now counts kinds in the one ranked list with Max results 100 | 1 | 0 | 0 | e5-small 1 video / 1 PDF, mpnet 8 / 1; first card the Heredity chapter for both |
+| 2026-12-03 | same | `python -m unittest discover -s tests -t .` (image command above, repo mounted read-only) | 441 | 0 | 37 | baseline before the change on the same branch: 391 / 0 / 37. 50 new tests (`test_search_cards.py` 22, `test_retrieval.py` 10 on Qdrant's in-process mode, `test_search_page.py` 18). Before the code, the changed modules gave 32 run, 4 failures, 23 errors (imports and widgets missing). The first run after the code had 27 errors: AppTest 1.41 can't drive single-choice pills; the page now uses buttons and a radio |
 | 2026-12-03 | `013b41a6` + uncommitted changes, after the candidates' video collections were indexed | Search page integration test (above), now requiring videos and PDFs; `SEARCH_IT_MODELS="e5-small e5-base minilm-l12 bge-m3 mpnet e5-small"`, 3 GB cap | 1 | 0 | 0 | every model shows videos (candidates 10 / 10, e5-small 1 / 1, mpnet 8 / 1 at their cutoffs); rebuild gate R1 235/235 and 216/216: [search-ui.md](search-ui.md#candidate-videos-rebuilt-input) |
 | 2026-12-03 | `013b41a6` + uncommitted changes: Search page candidate models, one model in memory | Search page integration test (above), `SEARCH_IT_MODELS="e5-small e5-base minilm-l12 bge-m3 mpnet e5-small"`, 3 GB cap | 1 | 0 | 0 | not the gate: all 5 models load and find PDFs in this order; memory per model in [search-ui.md](search-ui.md#memory-one-model-at-a-time) (not Box numbers) |
 | 2026-12-03 | same | Search page integration test (above), all 5 models in PROFILES order, 3 GB cap | 0 | 1 | 0 | **gate failed** (fixed before the run): OOM-killed loading e5-base after mpnet. Cause measured: torch import keeps about 730 MiB; an ONNX load peaks at about 2x its file size. Safe behavior and workaround: [search-ui.md](search-ui.md#memory-one-model-at-a-time) |
