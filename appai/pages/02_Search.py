@@ -19,10 +19,17 @@ cutoff yet (min_score None in common/embedding_profiles.py), so people can compa
 "(candidate)", their score box starts at 0.00 (every result shown), a note says no cutoff is measured, and the
 result line names the model as a candidate. Off by default, so a normal deploy offers only measured models.
 
-How: a Streamlit page of the loomaai app (appai/main.py), served at /loomaai/Search.
-Settings (environment): SEARCH_MODELS_DIR (required), SEARCH_PROFILE, SEARCH_SHOW_CANDIDATES, QDRANT_URL,
-CONTENT_BASE_URL. See docs/search-ui.md.
-Side effects: reads Qdrant and the model files; writes nothing.
+Cloud mode (SEARCH_INFERENCE=cloud, the public demo, feat/p5-17-public-search-demo): Qdrant Cloud embeds the
+question, so no model folder is needed and only models with a cloud model (e5-small) are offered. The question box
+takes at most MAX_CLOUD_QUESTION_CHARS characters, and errors on the page don't show the cluster's address (the app's
+log has the details).
+
+How: a Streamlit page of the loomaai app (appai/main.py), served at /loomaai/Search; the public demo runs it alone
+from appai/web/streamlit_app.py.
+Settings (environment): SEARCH_INFERENCE (local, the default, or cloud), SEARCH_MODELS_DIR (required in local mode),
+SEARCH_PROFILE, SEARCH_SHOW_CANDIDATES, QDRANT_URL, QDRANT_API_KEY (cloud mode: a read-only key), CONTENT_BASE_URL.
+See docs/search-ui.md and docs/deploy-public-demo.md.
+Side effects: reads Qdrant and, in local mode, the model files; writes nothing.
 """
 
 import ctypes
@@ -38,8 +45,8 @@ from qdrant_client.http.exceptions import ApiException
 from common.chunk_sources import PDF, VIDEO
 from common.content_resolver import DEFAULT_CONTENT_URL, check_base_url
 from common.embedding_profiles import PROFILES
-from common.retrieval import (ItemResult, NotIndexedError, RetrievalError, Retriever, build_retrievers,
-                              ready_profiles, stored_items)
+from common.retrieval import (CLOUD, MAX_CLOUD_QUESTION_CHARS, ItemResult, NotIndexedError, RetrievalError, Retriever,
+                              build_retrievers, inference_mode, ready_profiles, stored_items)
 from common.search_cards import Card, coverage, escape_markdown, make_card, rank_together
 
 logger = logging.getLogger(__name__)
@@ -75,19 +82,26 @@ STYLE = """<style>
 
 
 @st.cache_resource
-def qdrant(url: str) -> QdrantClient:
-    """One client, shared between users."""
+def qdrant(url: str, cloud: bool = False) -> QdrantClient:
+    """One client, shared between users.
+
+    In cloud mode it sends QDRANT_API_KEY (read here, so the key is never a cache argument) and lets Qdrant Cloud
+    embed the questions. Those arguments are passed only then: the local install's qdrant-client 1.12.1 doesn't know
+    cloud_inference (it came with the 1.15 line; the public demo pins 1.20.0 in appai/web/requirements.txt).
+    """
+    if cloud:
+        return QdrantClient(url=url, api_key=os.getenv("QDRANT_API_KEY") or None, timeout=60, cloud_inference=True)
     return QdrantClient(url=url, timeout=60)
 
 
 @st.cache_data(ttl=COUNT_TTL_S, show_spinner=False)
-def item_counts(qdrant_url: str, profile_name: str) -> dict[str, int | None]:
+def item_counts(qdrant_url: str, profile_name: str, cloud: bool = False) -> dict[str, int | None]:
     """Items stored per kind for the model, for the coverage line. Errors are not cached, so the next run retries.
 
     Raises:
         ApiException: Qdrant can't be reached or refuses the query.
     """
-    return {kind: stored_items(qdrant(qdrant_url), kind, PROFILES[profile_name]) for kind in SECTIONS}
+    return {kind: stored_items(qdrant(qdrant_url, cloud), kind, PROFILES[profile_name]) for kind in SECTIONS}
 
 
 def candidates_enabled() -> bool:
@@ -133,28 +147,33 @@ def model_slot() -> ModelSlot:
     return ModelSlot()
 
 
-def load_retrievers(profile_name: str, models_dir: str, qdrant_url: str) -> dict[str, Retriever]:
+def load_retrievers(profile_name: str, models_dir: str | None, qdrant_url: str,
+                    cloud: bool = False) -> dict[str, Retriever]:
     """Returns the retrievers of the picked model, loading it if another model is loaded.
 
     The old model is released before the new one loads, so two are never in memory together. Each switch reloads
     (3-11 s measured on the dev VM). Users who pick different models at the same time wait for each other's load.
     A candidate is built with CANDIDATE_MIN_SCORE, because build_retrievers() refuses a model without a cutoff; the
-    page passes the box's value with every search anyway.
+    page passes the box's value with every search anyway. In cloud mode nothing is loaded: Qdrant embeds the question.
 
     Raises:
         ValueError, OSError, ImportError: see build_retrievers(). The slot is then empty, so the next pick loads again.
     """
-    slot, key = model_slot(), (profile_name, models_dir, qdrant_url)
+    slot, key = model_slot(), (profile_name, models_dir, qdrant_url, cloud)
     with slot.lock:
         if slot.key != key:
             slot.key = slot.retrievers = None
             gc.collect()  # free the old model now, before the new one is read; a search still running keeps its own
             return_freed_memory()
             min_score = CANDIDATE_MIN_SCORE if is_candidate(profile_name) else None
-            with st.spinner("Loading the search model..."):
-                slot.retrievers = build_retrievers(qdrant(qdrant_url), SECTIONS, PROFILES[profile_name],
-                                                   os.path.join(models_dir, profile_name), min_score=min_score,
-                                                   chunks_per_item=1)
+            if cloud:
+                slot.retrievers = build_retrievers(qdrant(qdrant_url, True), SECTIONS, PROFILES[profile_name], None,
+                                                   min_score=min_score, inference=CLOUD, chunks_per_item=1)
+            else:
+                with st.spinner("Loading the search model..."):
+                    slot.retrievers = build_retrievers(qdrant(qdrant_url), SECTIONS, PROFILES[profile_name],
+                                                       os.path.join(models_dir, profile_name), min_score=min_score,
+                                                       chunks_per_item=1)
             slot.key = key
         return slot.retrievers
 
@@ -237,19 +256,34 @@ def search_page() -> None:
     """The whole page."""
     st.markdown(STYLE, unsafe_allow_html=True)  # fixed text only, nothing from the data
     st.subheader("Search Looma")
-    models_dir, qdrant_url = os.getenv("SEARCH_MODELS_DIR"), os.getenv("QDRANT_URL") or "http://localhost:46333"
-    if not models_dir:
+    try:
+        mode = inference_mode(os.getenv("SEARCH_INFERENCE"))
+    except ValueError as error:  # a typo must not silently search another way
+        st.error(f"{error}. See docs/deploy-public-demo.md.")
+        return
+    cloud = mode == CLOUD
+    qdrant_url = os.getenv("QDRANT_URL") or "http://localhost:46333"
+    models_dir = None if cloud else os.getenv("SEARCH_MODELS_DIR")
+    if not cloud and not models_dir:
         st.error("Set SEARCH_MODELS_DIR to the folder with one folder per model. See docs/search-ui.md.")
         return
     try:
-        ready = [profile.name for profile in ready_profiles(qdrant(qdrant_url), models_dir, SECTIONS,
-                                                            include_candidates=candidates_enabled())]
+        ready = [profile.name for profile in ready_profiles(qdrant(qdrant_url, cloud), models_dir, SECTIONS,
+                                                            include_candidates=candidates_enabled(), inference=mode)]
     except Exception as error:  # Qdrant down or unreachable; any client error ends here
-        st.error(f"Search is not working: can't reach Qdrant at {qdrant_url}: {error}")
+        if cloud:  # the address stays in the app's log, for its owner; visitors don't need it
+            logger.error("can't reach Qdrant Cloud at %s: %s", qdrant_url, error)
+            st.error("Search is not working: the search index can't be reached right now. Try again in a minute.")
+        else:
+            st.error(f"Search is not working: can't reach Qdrant at {qdrant_url}: {error}")
         return
     if not ready:
-        st.error(f"No search model is ready. Each needs its files in {models_dir}/<model> and its chunks stored in "
-                 "Qdrant. See docs/search-ui.md.")
+        if cloud:
+            st.error("No search model is ready: the index holds no e5-small collection yet. "
+                     "See docs/deploy-public-demo.md.")
+        else:
+            st.error(f"No search model is ready. Each needs its files in {models_dir}/<model> and its chunks stored "
+                     "in Qdrant. See docs/search-ui.md.")
         return
 
     # Search on the left, the collapsed tester settings in a narrow column on the right (on a phone the columns
@@ -259,19 +293,21 @@ def search_page() -> None:
     with settings_area:
         profile, min_score, max_items, show_scores = tester_settings(ready)
     with search_area:
-        search_column(profile, min_score, max_items, show_scores, models_dir, qdrant_url)
+        search_column(profile, min_score, max_items, show_scores, models_dir, qdrant_url, cloud)
 
 
-def search_column(profile: str, min_score: float, max_items: int, show_scores: bool, models_dir: str,
-                  qdrant_url: str) -> None:
+def search_column(profile: str, min_score: float, max_items: int, show_scores: bool, models_dir: str | None,
+                  qdrant_url: str, cloud: bool = False) -> None:
     """Draws the coverage line, the question box, the examples, the type control and the results."""
     try:
-        covered = coverage(item_counts(qdrant_url, profile))
+        covered = coverage(item_counts(qdrant_url, profile, cloud))
     except (ApiException, OSError) as error:  # the counts only describe the index; search can still work
         logger.warning("can't count the items of %s at %s: %s", profile, qdrant_url, error)
         covered = None
     st.caption(covered or "Can't count what is indexed right now.")
+    # Cloud mode counts characters, not tokens (no local tokenizer): see MAX_CLOUD_QUESTION_CHARS in retrieval.py.
     question = st.text_input("What do you want to learn?", key="question",
+                             max_chars=MAX_CLOUD_QUESTION_CHARS if cloud else None,
                              placeholder="Ask in your own words, such as: why do children look like their parents?")
     # Buttons, not st.pills: Streamlit 1.41's AppTest can't drive a single-choice pills or segmented control.
     st.caption("Try an example from the English test set (the last one is off-topic on purpose: the search should "
@@ -286,7 +322,7 @@ def search_column(profile: str, min_score: float, max_items: int, show_scores: b
     model = f"{profile} (candidate: no measured minimum score)" if is_candidate(profile) else profile
     try:
         content_url = check_base_url(os.getenv("CONTENT_BASE_URL") or DEFAULT_CONTENT_URL)
-        retrievers = load_retrievers(profile, models_dir, qdrant_url)
+        retrievers = load_retrievers(profile, models_dir, qdrant_url, cloud)
         results = {kind: find(retrievers[kind], question, min_score, max_items) for kind in kinds}
         ranked = rank_together(results, max_items)
         if not ranked:
@@ -299,7 +335,11 @@ def search_column(profile: str, min_score: float, max_items: int, show_scores: b
     except RetrievalError as error:
         st.error(f"This question can't be searched: {error}")
     except (ValueError, OSError, ImportError, ApiException) as error:
-        st.error(f"Search is not working: {error}")
+        if cloud:  # client errors can name the cluster; the details go to the app's log only
+            logger.error("search failed for %s at %s: %s", profile, qdrant_url, error)
+            st.error("Search is not working right now. Try again in a minute.")
+        else:
+            st.error(f"Search is not working: {error}")
 
 
 st.set_page_config(page_title="Search Looma", page_icon="🔎", layout="wide", initial_sidebar_state="collapsed")

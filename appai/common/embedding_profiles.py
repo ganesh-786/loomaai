@@ -39,6 +39,10 @@ class Profile:
     # measured on its own results (docs/retrieval.md). None: not measured yet, so search doesn't offer the model.
     min_score: float | None = None
     pooling: str = MEAN  # ONNX models only; sentence-transformers models read their own pooling config
+    # The same model in Qdrant Cloud Inference, which embeds the question on the server for the public demo
+    # (SEARCH_INFERENCE=cloud, docs/deploy-public-demo.md). Same name is not proof of same vectors:
+    # tests/integration/test_cloud_search.py (Q1) checks them against the local files. None: no cloud model.
+    cloud_model: str | None = None
 
     def __post_init__(self):
         if self.pooling not in (MEAN, CLS):
@@ -54,7 +58,8 @@ PROFILES = {profile.name: profile for profile in (
         license="mit", runtime=ONNX, dims=384, max_tokens=512, passage_prefix="passage: ", query_prefix="query: ",
         files={"model.fp32.onnx": "ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665",
                "tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"},
-        packages=("onnxruntime",), min_score=0.84),
+        packages=("onnxruntime",), min_score=0.84,
+        cloud_model="intfloat/multilingual-e5-small"),  # listed "Cost: Free" in Qdrant Cloud Inference (2026-12-07)
     # English only; kept as the prototype's baseline.
     Profile(
         name="mpnet", repo="sentence-transformers/all-mpnet-base-v2",
