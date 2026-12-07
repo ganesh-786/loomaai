@@ -168,6 +168,13 @@ is recorded in the manifest. Exit codes: `0` done; `1` the chunks or the vectors
 |---|---|---|
 | `e5-small` | `model.fp32.onnx` (`onnx/model.onnx` of the pinned revision) and `tokenizer.json` | `onnxruntime` |
 | `mpnet` | the Hugging Face snapshot folder | `sentence-transformers` |
+| `harrier-270m`, `embeddinggemma-2` | `model_quantized.onnx`, `model_quantized.onnx_data` and `tokenizer.json`, under their Hub names | `onnxruntime` |
+| `qwen3-0.6b` | `model_int8.onnx` and `tokenizer.json` | `onnxruntime` |
+
+The int8 candidates (2026-12-07) are the `onnx-community` exports. Each profile names its pooling: `output` uses the
+model's own `sentence_embedding` (harrier, EmbeddingGemma 2), `last` the last token (Qwen3, whose tokenizer ends
+every text with `<|endoftext|>`). Inputs a text doesn't use (a decoder's key/value cache, EmbeddingGemma 2's image,
+video and audio features) are given empty.
 
 The pinned revisions and hashes are in `appai/common/embedding_profiles.py`.
 

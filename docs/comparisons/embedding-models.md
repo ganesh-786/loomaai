@@ -28,6 +28,31 @@ the token limit. No weighted total in this round.
 † pre-label run, 2026-12-02: chapter match against `expect_ch`, not reviewed labels, so not a gate. The models differ
 by at most 2 of 30; AUC uses each question's best score.
 
+### int8 candidates on videos, English and Nepali (2026-12-07, pre-label)
+Picked on paper against the Box gates (offline, at most 2 GB RAM, open license, arm64, multilingual preferred), then
+run: 13 heredity videos, `heredity_10S04.csv` (38 English + 38 Nepali questions), `--kinds video`, Ashok's laptop
+(WSL2, x86_64; not Box numbers). Run folder `eval-results/2026-12-07_074054_heredity_10S04`.
+
+| Model | File (int8) | Dims | int8 vs fp32 cosine‡ | Peak RSS§ | Same top video, en and ne version (n=30) | Clean en/off-topic gap | ne overlap | p50 / p95 ms |
+|---|---|---|---|---|---|---|---|---|
+| e5-small (fp32, reference) | 470 MB | 384 | n/a | 1,238 MiB | 8 | no (0.017) | 0.046 | 24 / 50 |
+| harrier-270m `d59c919d` | 344 MB | 640 | 0.96-1.00 | 541 MiB | 16 | yes | 0.026 | 176 / 249 |
+| embeddinggemma-2 `daa72c51` | 314 MB | 768 | 1.00 | 535 MiB | 19 | yes | 0.019 | 238 / 369 |
+| qwen3-0.6b `c25a394d` | 614 MB | 1024 | **0.53-0.88** | 1,114 MiB | 3 | yes | 0.134 | 104 / 188 |
+
+‡ 6 texts (English and Nepali, query and passage): harrier against the original fp32 model (transformers), EmbeddingGemma
+2 against the same export's fp32 ONNX, Qwen3 against the original fp32 model, which reproduces its model card's scores
+exactly. The Qwen3 int8 file loses much of the model; even at fp32, Qwen3 scored a Nepali question against its English
+answer at 0.27.
+§ one process per model: load, one Nepali query, one passage of about 200 tokens (`ru_maxrss`, laptop).
+
+- "top1 right" is not used here: 9 of 13 videos have no chapter, so it mostly counts unlabelled results. Qwen3's 23/30
+  Nepali top1 right comes from one chapter-labelled video ("Evolution & Natural Selection") ranked first for 18 of 30
+  Nepali questions, not from matching them.
+- Embedding the video chunks took 83 s (harrier), 129 s (EmbeddingGemma 2) and 99 s (Qwen3) against about 10 s for
+  e5-small (4 threads).
+- No PDF collections: the PDF page input (`pages.jsonl`) is not on that machine.
+
 ## 3. Options
 ### Baseline 0: Looma's title search
 - **What:** `looma-database-utilities.php:1022-1121` (Looma-II), ported in `appai/common/regex_baseline.py`.

@@ -49,6 +49,12 @@ services:
     ports:
       - 46333:6333
     restart: always
+    # Qdrant keeps several files open per collection; Docker's default limit (1,024) failed at the 8th collection
+    # ("Too many open files", 2026-12-07). Qdrant's docs recommend raising it.
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
     tty: true
     volumes:
       - ./data/qdrant:/qdrant/storage

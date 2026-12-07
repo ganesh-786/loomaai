@@ -87,7 +87,8 @@ Curated fields are not changed by this repo (`data-safety` rule). Seen on the ca
 ## Candidate models
 
 A *candidate* is a model under test: it has a profile in `embedding_profiles.py` but no measured cutoff yet
-(`min_score` is `None`). Today these are e5-base, minilm-l12 and bge-m3
+(`min_score` is `None`). Today these are e5-base, minilm-l12, bge-m3 and, since 2026-12-07, the int8 models
+harrier-270m, embeddinggemma-2 and qwen3-0.6b, which have video collections only
 ([comparisons/embedding-models.md](comparisons/embedding-models.md)). They are hidden unless
 `SEARCH_SHOW_CANDIDATES=1`, so a normal deploy offers only measured models. When shown:
 

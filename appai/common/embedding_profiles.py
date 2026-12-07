@@ -14,10 +14,12 @@ import os
 from dataclasses import dataclass
 
 ONNX, SENTENCE_TRANSFORMERS = "onnx", "sentence-transformers"
-# How an ONNX model's token vectors become one vector: the mean of all tokens, or the first token (CLS). It must be
-# the pooling the model was trained with (its 1_Pooling/config.json); a wrong one raises no error, it only makes the
-# vectors worse.
-MEAN, CLS = "mean", "cls"
+# How an ONNX model's output becomes one vector: the mean of all tokens, the first token (CLS), the last token (LAST,
+# decoder models such as Qwen3, whose tokenizer ends every text with an end token), or the model's own pooled
+# `sentence_embedding` output (OUTPUT, for exports that pool inside the graph). It must be the pooling the model was
+# trained with (its 1_Pooling/config.json or model card); a wrong one raises no error, it only makes the vectors worse.
+MEAN, CLS, LAST, OUTPUT = "mean", "cls", "last", "output"
+DEFAULT_MODEL_FILE = "model.fp32.onnx"
 
 
 @dataclass(frozen=True)
@@ -39,10 +41,13 @@ class Profile:
     # measured on its own results (docs/retrieval.md). None: not measured yet, so search doesn't offer the model.
     min_score: float | None = None
     pooling: str = MEAN  # ONNX models only; sentence-transformers models read their own pooling config
+    model_file: str = DEFAULT_MODEL_FILE  # ONNX models only: the file in the model folder that is opened
 
     def __post_init__(self):
-        if self.pooling not in (MEAN, CLS):
-            raise ValueError(f"{self.name}: pooling {self.pooling!r} is not {MEAN} or {CLS}")
+        if self.pooling not in (MEAN, CLS, LAST, OUTPUT):
+            raise ValueError(f"{self.name}: pooling {self.pooling!r} is not {MEAN}, {CLS}, {LAST} or {OUTPUT}")
+        if self.runtime == ONNX and self.model_file not in self.files:
+            raise ValueError(f"{self.name}: model_file {self.model_file!r} is not one of its pinned files")
 
 
 # e5-small's cutoff is provisional and a weak filter: its off-topic scores overlap its on-topic ones.
@@ -97,6 +102,44 @@ PROFILES = {profile.name: profile for profile in (
                "model.onnx_data": "1eebfb28493f67bba03ce0ef64bfdc7fc5a3bd9d7493f818bb1d78cd798416b4",
                "Constant_7_attr__value": "cdf16f72c5d07b36484056e601ed9687f78477e5d85cee85a34f2406b7fb5906",
                "tokenizer.json": "6710678b12670bc442b99edc952c4d996ae309a7020c1fa0096dd245c2faf790"},
+        packages=("onnxruntime",)),
+    # int8 candidates, chosen 2026-12-07 against the Box gates (offline, at most 2 GB RAM, open license, arm64,
+    # multilingual preferred). Files are the onnx-community exports at the pinned revision, kept under their own names
+    # (an .onnx file loads its .onnx_data by name), checked against the Hub's sha256 on 2026-12-07. int8 vectors may
+    # change with the batch (as e5-small's int8 file did); OnnxEmbeddings embeds one text at a time. The models take
+    # far longer texts (8,192 or 32,768 tokens); max_tokens is 512 so a long question can't use much memory on the Box,
+    # and chunks are 200 tokens like the others'. The query prefixes are the model cards' retrieval prompts. No cutoff
+    # yet, so search offers them only with SEARCH_SHOW_CANDIDATES=1.
+    Profile(
+        name="harrier-270m", repo="onnx-community/harrier-oss-v1-270m-ONNX",
+        revision="d59c919d0159aea2c19ed7d04288fcdd048d0f9c", license="mit", runtime=ONNX, dims=640, max_tokens=512,
+        passage_prefix="",
+        query_prefix="Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ",
+        pooling=OUTPUT, model_file="model_quantized.onnx",
+        files={"model_quantized.onnx": "44fe93efec64ac3446703403634fd8410c7dabf3814bf00dc0825f1e2dde75c0",
+               "model_quantized.onnx_data": "a81e3db98eaedd77deafe07d7c3c03b254b7e012790a7a1774295aff03d4fbdf",
+               "tokenizer.json": "ec95be298bea26f90370854faa650744c9fb0a04ca5e5ff95dd3913393ac5e45"},
+        packages=("onnxruntime",)),
+    # Text only: the export's image, video and audio inputs are given empty.
+    Profile(
+        name="embeddinggemma-2", repo="onnx-community/embeddinggemma-2-ONNX",
+        revision="daa72c51243991dfcaf9f9137d2c573d8f7790c0", license="apache-2.0", runtime=ONNX, dims=768,
+        max_tokens=512, passage_prefix="title: none | text: ", query_prefix="task: search result | query: ",
+        pooling=OUTPUT, model_file="model_quantized.onnx",
+        files={"model_quantized.onnx": "d06edd601f851c633a2519304cbeb8dc6170d7ceb61b436625c17fb9b6e74953",
+               "model_quantized.onnx_data": "278a7ff1248c3618e4bd11a607fc54f7bdc7778854230f3956d3f86bd9db4f3b",
+               "tokenizer.json": "4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4"},
+        packages=("onnxruntime",)),
+    # The repo has no license tag; the base model Qwen/Qwen3-Embedding-0.6B is Apache-2.0. A decoder export: it is
+    # given position ids and an empty key/value cache, and its last token (the tokenizer's <|endoftext|>) is the vector.
+    Profile(
+        name="qwen3-0.6b", repo="onnx-community/Qwen3-Embedding-0.6B-ONNX",
+        revision="c25a394dd583836952667c12f008335071b3f43d", license="apache-2.0", runtime=ONNX, dims=1024,
+        max_tokens=512, passage_prefix="",
+        query_prefix="Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:",
+        pooling=LAST, model_file="model_int8.onnx",
+        files={"model_int8.onnx": "6d0ea863f78b4a84afa3c7fcba1ec341572b5e28121aef77b7092b1dfdf679c7",
+               "tokenizer.json": "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a"},
         packages=("onnxruntime",)),
 )}
 

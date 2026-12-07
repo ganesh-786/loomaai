@@ -25,7 +25,7 @@ from .chunk_sources import PDF, VIDEO
 from .chunking import PDF_CHUNKER, VIDEO_CHUNKER
 from .chunking import SCHEMA as CHUNK_SCHEMA
 from .chunking import TokenCounter
-from .embedding_profiles import CLS, ONNX, Profile, sha256_file, verify_model
+from .embedding_profiles import CLS, LAST, ONNX, OUTPUT, Profile, sha256_file, verify_model
 
 logger = logging.getLogger(__name__)
 
@@ -128,9 +128,18 @@ def read_chunks(run_dir: str, profile: Profile, tokenizer_file: str) -> list[dic
     return chunks
 
 
+def _empty_input(entry) -> np.ndarray:
+    """An empty value for an input the text needs nothing from: a decoder's key/value cache (batch_size 1, no past
+    tokens) or another modality's features (no image, video or audio tokens). Every named size is 0 but the batch."""
+    shape = [dim if isinstance(dim, int) else 1 if dim == "batch_size" else 0 for dim in entry.shape]
+    dtype = np.float16 if entry.type == "tensor(float16)" else np.float32
+    return np.zeros(shape, dtype=dtype)
+
+
 class OnnxEmbeddings(Embeddings):
-    """A LangChain Embeddings over an ONNX model: the profile's pooling of the token vectors (their mean, or the first
-    token for CLS models such as bge-m3), scaled to length 1.
+    """A LangChain Embeddings over an ONNX model: the profile's pooling (the mean of the token vectors, the first
+    token for CLS models such as bge-m3, the last token for decoders such as Qwen3, or the model's own
+    `sentence_embedding` output), scaled to length 1.
 
     Each text is run on its own, so a vector never depends on its neighbors and needs no padding. On this model that
     was also faster than batches of 16 (2.9 s against 5.1 s for 109 chunks, dev machine).
@@ -142,6 +151,17 @@ class OnnxEmbeddings(Embeddings):
         tokenizer.no_padding()
         self._session, self._tokenizer, self._profile = session, tokenizer, profile
         self._inputs = {entry.name for entry in session.get_inputs()}
+        self._empty = {entry.name: _empty_input(entry) for entry in session.get_inputs()
+                       if entry.name.startswith("past_key_values.") or entry.name.endswith("_features")}
+        outputs = [entry.name for entry in session.get_outputs()]
+        if profile.pooling == OUTPUT:
+            _require("sentence_embedding" in outputs, profile.name, "the model has no sentence_embedding output")
+            self._output = "sentence_embedding"
+        else:
+            # One vector per token: the first output for every encoder pinned so far (checked 2026-12-02), and
+            # last_hidden_state for a decoder (it has a key/value cache input), whose other outputs are that cache.
+            decoder = any(name.startswith("past_key_values.") for name in self._inputs)
+            self._output = "last_hidden_state" if decoder else outputs[0]
 
     def _embed(self, prefix: str, text: str) -> list[float]:
         _require(bool(text.strip()), "embedding", "blank text")
@@ -149,10 +169,13 @@ class OnnxEmbeddings(Embeddings):
         tokens = ids.shape[1]
         _require(tokens <= self._profile.max_tokens, "embedding",
                  f"{tokens} tokens, over the limit {self._profile.max_tokens}")
-        feed = {"input_ids": ids, "attention_mask": np.ones_like(ids), "token_type_ids": np.zeros_like(ids)}
-        # The first output holds one vector per token for every model pinned so far (checked 2026-12-02).
-        hidden = self._session.run(None, {name: value for name, value in feed.items() if name in self._inputs})[0]
-        pooled = hidden[0][0] if self._profile.pooling == CLS else hidden[0].mean(axis=0)
+        feed = {"input_ids": ids, "attention_mask": np.ones_like(ids), "token_type_ids": np.zeros_like(ids),
+                "position_ids": np.arange(tokens, dtype=np.int64)[None, :], **self._empty}
+        output = self._session.run([self._output],
+                                   {name: value for name, value in feed.items() if name in self._inputs})[0]
+        pooling = self._profile.pooling
+        pooled = (output[0] if pooling == OUTPUT else output[0][0] if pooling == CLS
+                  else output[0][-1] if pooling == LAST else output[0].mean(axis=0))
         length = np.linalg.norm(pooled)
         _require(bool(np.isfinite(length)) and length > 0, "embedding", "the model returned a zero or non-finite vector")
         return (pooled / length).astype(np.float32).tolist()
@@ -191,7 +214,7 @@ def load_embeddings(profile: Profile, model_dir: str, threads: int = 4) -> Embed
     verify_model(profile, model_dir)
     if profile.runtime == ONNX:
         tokenizer = Tokenizer.from_file(os.path.join(model_dir, "tokenizer.json"))
-        return OnnxEmbeddings(open_session(os.path.join(model_dir, "model.fp32.onnx"), threads), tokenizer, profile)
+        return OnnxEmbeddings(open_session(os.path.join(model_dir, profile.model_file), threads), tokenizer, profile)
     import torch
     from langchain_huggingface import HuggingFaceEmbeddings
 
