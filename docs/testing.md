@@ -2,7 +2,7 @@
 
 For developers changing loomaai: how to run the tests and the golden-set evaluation, and the latest results.
 
-Last verified: 2026-12-03: tests run on `b0b433ae` plus the changes of branch `feat/p5-15-search-demo-ux` (see
+Last verified: 2026-12-07: tests run on `11cb3f30` plus the changes of branch `feat/p5-17-public-search-demo` (see
 "Latest results")
 
 ## Unit tests
@@ -38,6 +38,9 @@ docker run --rm --network loomanet --memory 3g --memory-swap 3g -e PYTHONUNBUFFE
 ```
 `SEARCH_IT_MODELS="e5-small e5-base"` picks the models and their order.
 
+The public demo's checks against Qdrant Cloud (`tests.integration.test_cloud_search`: Q0, Q1, Q3, Q4) need the
+cloud keys and qdrant-client 1.20.0. How to run them: [deploy-public-demo.md](deploy-public-demo.md#3-check-the-cloud-index).
+
 ## Golden-set evaluation
 How to run it and read the output: [golden-eval.md](golden-eval.md). Experiment records: [experiments/](experiments/).
 Model scorecard: [comparisons/embedding-models.md](comparisons/embedding-models.md).
@@ -45,6 +48,8 @@ Model scorecard: [comparisons/embedding-models.md](comparisons/embedding-models.
 ## Latest results
 | Date | Commit | Command | Passed | Failed | Skipped | Notes |
 |---|---|---|---|---|---|---|
+| 2026-12-07 | `11cb3f30` + uncommitted changes: public demo, cloud mode (`feat/p5-17-public-search-demo`) | `tests.integration.test_cloud_search` against Qdrant Cloud with the read-only key, qdrant-client 1.20.0 | 4 | 0 | 0 | after `publish_index --write` (run `publish-2026-12-07-e5-small-1`, 1,339 points read back the same). Q0 10S04 first; Q1 76 of 76 rankings identical; Q3 p95 0.753 s; Q4 write refused. Q2 (176 MiB) and Q5 (16/16 links): [experiment record](experiments/2026-12-07-public-demo-hosting.md) |
+| 2026-12-07 | same | `python -m unittest discover -s tests -t .` (image command above, read-only), on qdrant-client 1.12.1 and again with 1.20.0 installed in a throwaway container | 497 | 0 | 41 | baseline on `11cb3f30`: 434 / 0 / 37. 59 new tests run (`test_retrieval_cloud.py` 17, `test_search_page.py` 8, `test_streamlit_app.py` 13, `test_publish_index.py` 21) + 4 cloud integration tests, skipped without their settings. The new page tests failed before the page code (6 failures, 1 error), the entry tests before the entry existed. The `publish_index` tests were written before the module but first run after it; 5 deliberate faults in a copy of the module (write into a used collection, no run-id index, no read-back, source problems ignored, undo deleting a shared collection) each made them fail. `test_retrieval.py` fixture: skips an empty upsert, which qdrant-client 1.20 refuses |
 | 2026-12-03 | `b0b433ae` + uncommitted changes: grade filter removed (index is Grade 10 only; the user's decision) | `python -m unittest discover -s tests -t .` (image command above, read-only), then the Search page integration test with `SEARCH_IT_MODELS="e5-small mpnet"`, 3 GB cap | 434 + 1 | 0 | 37 | 442 − 7 grade-filter tests (`test_retrieval.py`) − 2 grade page tests + 1 test that the page has no grade control and searches unfiltered. Integration unchanged: e5-small 1 / 1, mpnet 8 / 1, Heredity chapter first (not Box numbers) |
 | 2026-12-03 | `b0b433ae` + uncommitted changes: tester settings moved to a right column (1/4) | `python -m unittest discover -s tests -t .` (image command above, read-only), then the Search page integration test with `SEARCH_IT_MODELS="e5-small mpnet"`, 3 GB cap | 442 + 1 | 0 | 37 | 1 new layout test. First run: 2 failures, because AppTest 1.41 takes an expander with `icon=` for `st.status`; the icon is now in the label. Integration: e5-small 1 / 1, mpnet 8 / 1, Heredity chapter first (not Box numbers: 5.6 s and 12.0 s load) |
 | 2026-12-03 | `b0b433ae` + uncommitted changes: Search page demo view (`feat/p5-15-search-demo-ux`) | read-only measurement with the page's default settings (e5-small, 0.84, Max results 10, one ranked list) on the evaluation Qdrant, 38 golden questions | n/a | n/a | n/a | a check, not a gate: expected chapter shown 30/30 (rank 1: keyword 7, textbook 7, student 2); off-topic 4/8 empty; grade filter as designed; p50 80 ms, p95 134 ms (not Box numbers). Details: [search-ui.md](search-ui.md#what-the-demo-shows-today-measured) |
