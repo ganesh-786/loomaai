@@ -7,8 +7,9 @@ With --labels (reviewed relevance labels, appai/common/golden_labels.py) it also
 Recall@5/10, MRR@10 and Success@1, reports HitRate, Precision, Recall and F1 at 5 and 10 with a 95% bootstrap
 interval (the retrieval-testing metrics approved on 2026-12-08), compares each with a reference model (paired
 bootstrap interval and sign test),
-lists the ten worst questions and writes labelled_per_query.jsonl. With --regex-baseline it runs Looma's current
-search (appai/common/regex_baseline.py) on the same questions as Baseline 0. Every run records search latency and
+splits them by expected chapter, lists the ten worst questions and writes labelled_per_query.jsonl. With --regex-baseline it runs Looma's current
+search (appai/common/regex_baseline.py) on the same questions as Baseline 0. Every run reports the language of each
+result (that of the item's best chunk) and how many are in the question's language, records search latency and
 writes checksums.sha256 of its files. Models without a cutoff yet (candidates) are scored with every result shown;
 --kinds pdf limits a run to PDFs, so models indexed only on PDFs are compared on the same content.
 How:
@@ -65,6 +66,13 @@ LABELLED_METRICS = ("ndcg@10", "recall@5", "recall@10", "mrr@10", "success@1")
 RETRIEVAL_METRICS = ("hitrate@5", "precision@5", "recall@5", "f1@5", "hitrate@10", "precision@10", "recall@10", "f1@10")
 RETRIEVAL_HEADERS = ("HitRate@5", "Precision@5", "Recall@5", "F1@5", "HitRate@10", "Precision@10", "Recall@10", "F1@10")
 WORST = 10  # questions listed per system in "worst questions"
+# A golden set's question language (ISO 639-1, as docs/golden-sets.md writes it) as Looma's content language code:
+# Looma's activities, pages and chunks write Nepali as "np" (appai/common/activity_chapter.py EDITIONS).
+CHUNK_LANG = {"ne": "np"}
+CHAPTER_METRICS = ("ndcg@10", "hitrate@10", "recall@10", "mrr@10")
+CHAPTER_HEADERS = ("nDCG@10", "HitRate@10", "Recall@10", "MRR@10")
+# Result languages per model: {model: {(question text, item_id): language of the item's best chunk, "" if unknown}}.
+ResultLangs = dict[str, dict[tuple[str, str], str]]
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -203,12 +211,24 @@ def write_csv(path: str, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
-def results_rows(hits: list[Hit], cutoffs: Cutoffs) -> list[dict]:
-    """results.csv: every result of every question, before any cutoff."""
+def chunk_lang(question_lang: str) -> str:
+    """The language code chunks use for a question's language ("ne" questions match "np" chunks)."""
+    return CHUNK_LANG.get(question_lang, question_lang)
+
+
+def result_lang(langs: ResultLangs, hit: Hit) -> str:
+    """The language of a result's best chunk, or "" when it is not known."""
+    return langs.get(hit.model, {}).get((hit.query.query, hit.item_id), "")
+
+
+def results_rows(hits: list[Hit], cutoffs: Cutoffs, langs: ResultLangs | None = None) -> list[dict]:
+    """results.csv: every result of every question, before any cutoff, with the language of its best chunk."""
+    langs = langs or {}
     return [{"model": hit.model, "kind": hit.kind, "id": hit.query.id, "type": hit.query.type, "lang": hit.query.lang,
              "query": hit.query.query, "rank": hit.rank, "score": f"{hit.score:.4f}",
              "shown_at_default": "yes" if cutoffs.keeps(hit) else "no", "match": hit.match,
-             "title": hit.title, "ch_id": " ".join(hit.ch_id), "item_id": hit.item_id} for hit in hits]
+             "title": hit.title, "ch_id": " ".join(hit.ch_id), "item_id": hit.item_id,
+             "result_lang": result_lang(langs, hit)} for hit in hits]
 
 
 def per_question_rows(hits: list[Hit], queries: list[Query], models: list[str], cutoffs: Cutoffs) -> list[dict]:
@@ -336,27 +356,38 @@ def summary(hits: list[Hit], queries: list[Query], models: list[str], langs: lis
 
     lines += ["", "## Files", "",
               "- `per_question.csv`: one row per question and model, with pass / fail and the top result.",
-              "- `results.csv`: every result kept, with its score and chapter match.",
+              "- `results.csv`: every result kept, with its score, chapter match and language.",
               "- `sweep.csv`: the rates at every cutoff from 0.00 to 1.00, per model, kind and language.",
               "- `run.json`: what was used: golden set hash, models, Qdrant collections, code commit.", ""]
     return "\n".join(lines)
 
 
 class TimedRetriever:
-    """A Retriever that records how long each search takes, in milliseconds (query embedding and Qdrant together)."""
+    """A Retriever that records how long each search takes, in milliseconds (query embedding and Qdrant together),
+    and the language of each result's best chunk.
 
-    def __init__(self, inner, times: list[float]):
-        """Args: the retriever to wrap; the list each search time is appended to."""
+    Search groups chunks by item, so a chapter's English and Nepali pages (or a video's two caption languages) come
+    back as one item; the best chunk's language is the passage a person would see first.
+    """
+
+    def __init__(self, inner, times: list[float], langs: dict[tuple[str, str], str] | None = None):
+        """Args: the retriever to wrap; the list each search time is appended to; the dict that gets
+        {(question, item_id): best chunk's lang} ("" when the chunk has no lang)."""
         self._inner, self._times = inner, times
+        self._langs = {} if langs is None else langs
 
     def search(self, question: str, filters: SearchFilters = SearchFilters(), min_score: float | None = None,
                items: int | None = None):
         """See appai.common.retrieval.Retriever."""
         start = time.perf_counter()
         try:
-            return self._inner.search(question, filters, min_score, items)
+            results = self._inner.search(question, filters, min_score, items)
         finally:
             self._times.append((time.perf_counter() - start) * 1000)
+        for result in results:
+            best = result.chunks[0].metadata if result.chunks else {}
+            self._langs[question, result.item_id] = best.get("lang") or ""
+        return results
 
 
 def percentile(values: list[float], share: float) -> float:
@@ -403,18 +434,21 @@ def query_metrics(ranked: list[str], grades: dict[str, int]) -> dict:
 
 
 def labelled_rows(systems: dict[str, dict[tuple[str, str], list[str]]], queries: list[Query], labels: Labels,
-                  titles: dict[str, str]) -> list[dict]:
-    """labelled_per_query.jsonl: one row per system and question, with its first ten results and their grades.
+                  titles: dict[str, str], langs: ResultLangs | None = None) -> list[dict]:
+    """labelled_per_query.jsonl: one row per system and question, with its expected chapter ("" for off-topic) and
+    its first ten results with their grades and languages ("" when not known, such as Baseline 0's).
     Metrics are added for answerable questions only; for the others no relevant result exists."""
+    langs = langs or {}
     rows = []
     for system, ranked in systems.items():
         for query in queries:
             label = labels.queries[query.id, query.lang]
             ranking = ranked.get((query.id, query.lang), [])
             row = {"system": system, "id": query.id, "lang": query.lang, "type": query.type, "query": query.query,
-                   "answer": label.answer,
+                   "chapter": query.expect_ch, "answer": label.answer,
                    "top": [{"rank": rank, "item_id": item, "title": titles.get(item, ""),
-                            "grade": label.grades.get(item)} for rank, item in enumerate(ranking[:10], start=1)]}
+                            "grade": label.grades.get(item), "lang": langs.get(system, {}).get((query.query, item), "")}
+                           for rank, item in enumerate(ranking[:10], start=1)]}
             if label.answer == ANSWERABLE:
                 row.update(query_metrics(ranking, label.grades))
             rows.append(row)
@@ -466,6 +500,86 @@ def retrieval_table(answerable: list[dict], systems: list[str], langs: list[str]
     return lines
 
 
+def interval(values: list[float]) -> str:
+    """A mean with its 95% bootstrap interval, such as "0.712 [0.640, 0.781]"; a dash for no values."""
+    if not values:
+        return "–"
+    average, low, high = rank_metrics.mean_ci(values)
+    return f"{average:.3f} [{low:.3f}, {high:.3f}]"
+
+
+def chapter_table(answerable: list[dict], systems: list[str], langs: list[str]) -> list[str]:
+    """summary.md section 5, by expected chapter: nDCG@10, HitRate@10, Recall@10 and MRR@10 per chapter.
+
+    A model can do well on one chapter and badly on another (an English Science chapter and a Nepali-only Social
+    Studies chapter); one mean over both would hide that.
+
+    Args:
+        answerable: labelled rows of answerable questions only, each with its "chapter".
+        systems: system names in report order.
+        langs: languages in report order.
+
+    Returns:
+        Markdown lines, starting with a blank line and the subsection heading.
+    """
+    lines = ["", "### By expected chapter", "",
+             "Answerable questions only, videos and PDFs together. Each cell is the mean with its 95% bootstrap "
+             "interval (10,000 resamples, seed 0).", "",
+             "| System | Lang | Chapter | n | " + " | ".join(CHAPTER_HEADERS) + " |",
+             "|---|---|---|---|" + "---|" * len(CHAPTER_HEADERS)]
+    for system in systems:
+        for lang in langs:
+            part = [row for row in answerable if row["system"] == system and row["lang"] == lang]
+            for chapter in sorted({row.get("chapter", "") for row in part}):
+                rows = [row for row in part if row.get("chapter", "") == chapter]
+                cells = [interval([row[name] for row in rows if row.get(name) is not None]) for name in CHAPTER_METRICS]
+                lines.append(f"| {system} | {lang} | {chapter or '–'} | {len(rows)} | {' | '.join(cells)} |")
+    return lines
+
+
+def language_section(hits: list[Hit], queries: list[Query], models: list[str], langs: list[str],
+                     result_langs: ResultLangs) -> list[str]:
+    """summary.md section 6: how many results are in the question's language.
+
+    Counts the first top-k results of each question (videos and PDFs together, before any cutoff), all question
+    types. Results whose language is not known are counted apart and left out of the share. A result in the other
+    language can still be right (a Nepali question answered by the English pages of its chapter); this is a
+    description of the ranking, not a pass mark.
+
+    Args:
+        hits: every hit of the run.
+        queries: the golden set.
+        models: model names in report order.
+        langs: question languages in report order.
+        result_langs: language of each result per model (TimedRetriever).
+
+    Returns:
+        Markdown lines, starting with a blank line and the section heading.
+    """
+    lines = ["", "## 6. Language of the results", "",
+             "Language of each result's best chunk (a chapter's English and Nepali pages are one item). *same "
+             "language*: results in the question's language, of those with a known language. *first result*: "
+             "questions whose first result is in their language. Before any cutoff, videos and PDFs together, all "
+             "question types.", "",
+             "| Model | Lang | questions | results | same language | first result in its language | unknown language |",
+             "|---|---|---|---|---|---|---|"]
+    for model in models:
+        for lang in langs:
+            part, chosen = subset(hits, queries, model, ALL, lang)
+            if not chosen:
+                continue
+            wanted = chunk_lang(lang)
+            found = [result_lang(result_langs, hit) for hit in part]
+            known = [value for value in found if value]
+            firsts = [result_lang(result_langs, hit) for hit in part if hit.rank == 1]
+            firsts = [value for value in firsts if value]
+            same = sum(value == wanted for value in known) / len(known) if known else None
+            first = sum(value == wanted for value in firsts) / len(firsts) if firsts else None
+            lines.append(f"| {model} | {lang} | {len(chosen)} | {len(part)} | {fraction(same, len(known))} | "
+                         f"{fraction(first, len(firsts))} | {len(found) - len(known)} |")
+    return lines
+
+
 def labelled_section(rows: list[dict], systems: list[str], reference: str, langs: list[str], labels: Labels) -> list[str]:
     """summary.md section 5: ranking quality against the reviewed labels, the paired comparison and the worst
     questions."""
@@ -493,6 +607,7 @@ def labelled_section(rows: list[dict], systems: list[str], reference: str, langs
                              f"{sum(row['unjudged@10'] for row in part)} |")
 
     lines += retrieval_table(answerable, systems, langs)
+    lines += chapter_table(answerable, systems, langs)
 
     lines += ["", f"### Compared with {reference} (nDCG@10, answerable questions)", "",
               "Paired over the same questions. The interval is a 95% bootstrap interval of the mean difference "
@@ -528,8 +643,8 @@ def labelled_section(rows: list[dict], systems: list[str], reference: str, langs
 
 
 def latency_section(times: dict[str, list[float]]) -> list[str]:
-    """summary.md section 6: search time per system. Dev-machine numbers, not Box numbers."""
-    lines = ["", "## 6. Search time (this machine: not Box numbers)", "",
+    """summary.md section 7: search time per system. Dev-machine numbers, not Box numbers."""
+    lines = ["", "## 7. Search time (this machine: not Box numbers)", "",
              "One model search embeds the question and queries one kind (videos or PDFs); one regex search is one "
              "MongoDB query. With fewer than 100 searches, p95 is close to the slowest one.", "",
              "| System | searches | p50 ms | p95 ms |", "|---|---|---|---|"]
@@ -606,6 +721,7 @@ def run(args: argparse.Namespace) -> int:
     hits = []
     collections = {}
     times: dict[str, list[float]] = {}
+    result_langs: ResultLangs = {}
     systems: dict[str, dict[tuple[str, str], list[str]]] = {}
     titles: dict[str, str] = {}
     regex_info = None
@@ -625,8 +741,9 @@ def run(args: argparse.Namespace) -> int:
         retrievers = build_retrievers(client, args.kinds, PROFILES[model], os.path.join(args.models_dir, model),
                                       min_score=SHOW_ALL, chunks_per_item=1)
         stored = {collection.name for collection in client.get_collections().collections}
-        times[model] = []
-        retrievers = {kind: TimedRetriever(retriever, times[model]) for kind, retriever in retrievers.items()
+        times[model], result_langs[model] = [], {}
+        retrievers = {kind: TimedRetriever(retriever, times[model], result_langs[model])
+                      for kind, retriever in retrievers.items()
                       if kind in args.kinds and collection_name(kind, PROFILES[model]) in stored}
         for kind in retrievers:
             name_in_qdrant = collection_name(kind, PROFILES[model])
@@ -647,7 +764,7 @@ def run(args: argparse.Namespace) -> int:
                                         "p95": round(percentile(values, 0.95), 2)}
                                for system, values in times.items() if values},
                 "latency_note": "this machine, not Box numbers"}
-    write_csv(os.path.join(out, "results.csv"), results_rows(hits, cutoffs))
+    write_csv(os.path.join(out, "results.csv"), results_rows(hits, cutoffs, result_langs))
     write_csv(os.path.join(out, "per_question.csv"), per_question_rows(hits, queries, models, cutoffs))
     write_csv(os.path.join(out, "sweep.csv"), sweep_rows(hits, queries, models, langs, args.kinds))
     with open(os.path.join(out, "run.json"), "w", encoding="utf-8") as file:
@@ -656,7 +773,7 @@ def run(args: argparse.Namespace) -> int:
     if labels:
         systems = {**{model: model_rankings(hits, model) for model in models}, **systems}
         titles.update({hit.item_id: hit.title for hit in hits})
-        rows = labelled_rows(systems, queries, labels, titles)
+        rows = labelled_rows(systems, queries, labels, titles, result_langs)
         with open(os.path.join(out, "labelled_per_query.jsonl"), "w", encoding="utf-8") as file:
             file.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
         text += "\n".join(labelled_section(rows, list(systems), reference, langs, labels)) + "\n"
@@ -669,6 +786,7 @@ def run(args: argparse.Namespace) -> int:
         else:  # no question matched any title: header only
             with open(os.path.join(out, "regex_results.csv"), "w", encoding="utf-8-sig") as file:
                 file.write("id,lang,query,rank,item_id,title\n")
+    text += "\n".join(language_section(hits, queries, models, langs, result_langs)) + "\n"
     text += "\n".join(latency_section(times)) + "\n"
     with open(os.path.join(out, "summary.md"), "w", encoding="utf-8") as file:
         file.write(text)
