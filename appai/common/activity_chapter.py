@@ -65,21 +65,32 @@ class ChapterActivity(Activity):
             "cl_official": self.cl_official,
         }
 
-    def page_source(self, mongo: Database, content_dir: str) -> PdfPageSource:
-        """Locates this chapter's English pages inside its textbook PDF (PDF ingest, issue #2).
+    # Per edition: the textbooks field with the file name, the chapters fields with the first page and the page count,
+    # and the skip reason when the book has no such edition. Nepali is textbooks.nfn and chapters.npn/nlen, as
+    # chapter_url_from_id above uses them (Grade 5 Social Studies has only nfn: fn is "" in the local looma-db).
+    EDITIONS = {"en": ("fn", "pn", "len", "no_english_textbook"),
+                "np": ("nfn", "npn", "nlen", "no_nepali_textbook")}
+
+    def page_source(self, mongo: Database, content_dir: str, lang: str = "en") -> PdfPageSource:
+        """Locates this chapter's pages of one language edition inside its textbook PDF (PDF ingest, issue #2).
 
         Reads the whole textbook from the local content folder instead of a split copy, so page numbers and
-        the file's sha256 match what Looma serves (its viewer opens the chapter at chapters.pn). The page
-        range uses the same arithmetic as split.py:79-81, including Skip's Feb 2025 len=0 skip.
+        the file's sha256 match what Looma serves (its viewer opens the chapter at chapters.pn, or npn in Nepali).
+        The page range uses the same arithmetic as split.py:79-81, including Skip's Feb 2025 len=0 skip.
 
         Args:
             mongo: the looma database (read only: textbooks.find_one, chapters.find_one).
             content_dir: the local copy of Looma's content folder.
+            lang: "en" (textbooks.fn, chapters.pn/len; the default) or "np" (textbooks.nfn, chapters.npn/nlen).
 
         Raises:
+            ValueError: lang is not "en" or "np".
             PageSourceError: "textbook_not_found", "textbook_record_incomplete", "no_english_textbook",
-                "chapter_not_found", "no_page_range" or "path_outside_content_dir".
+                "no_nepali_textbook", "chapter_not_found", "no_page_range" or "path_outside_content_dir".
         """
+        if lang not in self.EDITIONS:
+            raise ValueError(f"lang must be one of {', '.join(self.EDITIONS)}, not {lang!r}")
+        file_field, first_field, count_field, no_edition = self.EDITIONS[lang]
         chapter_id = self.activity['ID']
         try:
             _, _, _, _, textbook = chapter_url_from_id(chapter_id, files_dir='', textbook=None, mongo=mongo)
@@ -87,17 +98,18 @@ class ChapterActivity(Activity):
             raise PageSourceError("textbook_not_found", chapter_id) from error
         except KeyError as error:
             raise PageSourceError("textbook_record_incomplete", f"{chapter_id}: no {error}") from error
-        file_name = textbook.get('fn') or ''
+        file_name = textbook.get(file_field) or ''
         if not file_name:
-            raise PageSourceError("no_english_textbook", textbook.get('prefix', chapter_id))
+            raise PageSourceError(no_edition, textbook.get('prefix', chapter_id))
 
         chapter = mongo.chapters.find_one({"_id": chapter_id})
         if chapter is None:
             raise PageSourceError("chapter_not_found", chapter_id)
-        first_page = parse_looma_int(chapter.get('pn'))
-        page_count = parse_looma_int(chapter.get('len'))
+        first_page = parse_looma_int(chapter.get(first_field))
+        page_count = parse_looma_int(chapter.get(count_field))
         if first_page is None or page_count is None or first_page < 1 or page_count < 1:
-            raise PageSourceError("no_page_range", f"{chapter_id}: pn={chapter.get('pn')!r} len={chapter.get('len')!r}")
+            raise PageSourceError("no_page_range", f"{chapter_id}: {first_field}={chapter.get(first_field)!r} "
+                                                   f"{count_field}={chapter.get(count_field)!r}")
 
         relative_path = textbook['fp'] + file_name
         return PdfPageSource(relative_path, resolve_content_path(content_dir, relative_path),

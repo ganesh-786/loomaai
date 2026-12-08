@@ -19,6 +19,14 @@ Rules:
        order puts the footer mid-page on some pages (PhET guide p1: line 7 of 29). Number-only edge lines go.
        (Changed 2026-11-27 after the pilot: the first version looked at edge lines only and left the
        footer on all 6 PhET pages and on textbook p87.)
+    C2a Optional context pages (neighbouring pages of the same book) count when finding the running line,
+       but only the item's own pages are cleaned and returned. A 3-6 page Social Studies chapter is too short
+       on its own: on 5SS07.03 C2 removed 0 of 6 footers, with 10 neighbouring pages on each side 5 of 6.
+    C2b Optional partial match at page edges: an edge line that holds at least half of the running line's key
+       words and at most 2 more words is the running line. For OCR'd Nepali books, whose footer is garbled
+       differently on each page ("विज्ञान Feit WATE! ' कक्षा IO (७)"): on 10S04's Nepali pages C2 removed 22
+       of 38 footers, C2a+C2b 35 of 38 with no body line removed (2026-12-08 measurement on real pages).
+       C2a and C2b are off by default, so English output is unchanged.
     C3 "word-\\nword" is joined only if the joined word appears elsewhere in the item, else "word-word".
     C4 NBSP and other spaces to one space, lines stripped, at most one blank line in a row.
     M1 [Figure N: caption] -> "Figure N caption"   M2 [Figure text: a; b] -> "a; b"
@@ -31,6 +39,7 @@ Rules:
 """
 
 import difflib
+import math
 import re
 import unicodedata
 from collections import Counter, defaultdict
@@ -100,8 +109,12 @@ def _edge_indexes(lines: list[str]) -> list[int]:
     return sorted(set(filled[:EDGE_LINES] + filled[-EDGE_LINES:]))
 
 
-def _matches_running(key: str, running: str, at_edge: bool) -> bool:
-    """True if a line's key is the running line; fuzzy OCR variants count only at a page edge."""
+def _matches_running(key: str, running: str, at_edge: bool, partial: bool = False) -> bool:
+    """True if a line's key is the running line; fuzzy OCR variants count only at a page edge.
+
+    With partial (C2b), an edge line holding at least half of the running words, and at most MAX_EXTRA_WORDS more
+    words, also counts: the length limit keeps a body sentence that happens to share the footer's words.
+    """
     if not key:
         return False
     if key == running:
@@ -109,21 +122,35 @@ def _matches_running(key: str, running: str, at_edge: bool) -> bool:
     key_words, running_words = key.split(), running.split()
     if set(running_words) <= set(key_words) and len(key_words) <= len(running_words) + MAX_EXTRA_WORDS:
         return True
-    return at_edge and difflib.SequenceMatcher(None, key, running).ratio() >= FUZZY_MATCH
+    if not at_edge:
+        return False
+    if difflib.SequenceMatcher(None, key, running).ratio() >= FUZZY_MATCH:
+        return True
+    shared = len(set(key_words) & set(running_words))
+    return (partial and shared >= math.ceil(len(running_words) / 2)
+            and len(key_words) <= len(running_words) + MAX_EXTRA_WORDS)
 
 
-def remove_running_lines(pages: list[str]) -> tuple[list[str], list[dict]]:
+def remove_running_lines(pages: list[str], context_pages: list[str] | tuple[str, ...] = (),
+                         partial_edge_match: bool = False) -> tuple[list[str], list[dict]]:
     """C2: removes the running footer/header and number-only lines at the page edges of one item.
 
     Args:
         pages: the item's page texts, in page order.
+        context_pages: C2a, neighbouring pages of the same book; they count when finding the running line and in
+            the "half the pages" share, but are never cleaned or returned.
+        partial_edge_match: C2b, also match OCR-garbled variants at page edges by shared key words.
 
     Returns:
-        (cleaned pages, removed lines as {"page_index", "line", "rule": "running_line" | "page_number"}).
-        An item with fewer than 3 pages is returned unchanged.
+        (cleaned pages, removed lines as {"page_index", "line", "rule": "running_line" | "page_number"}), page_index
+        counting the item's own pages only. With fewer than 3 pages in all (item plus context) the item is
+        returned unchanged.
     """
-    if len(pages) < MIN_PAGES:
+    context_pages = list(context_pages)
+    if len(pages) + len(context_pages) < MIN_PAGES:
         return pages, []
+    own = len(pages)
+    pages = list(pages) + context_pages  # the item's pages first, so its indexes are unchanged
     split_pages = [text.split("\n") for text in pages]
     edges = [set(_edge_indexes(lines)) for lines in split_pages]
     keys = [[_line_key(line) for line in lines] for lines in split_pages]
@@ -137,7 +164,8 @@ def remove_running_lines(pages: list[str]) -> tuple[list[str], list[dict]]:
                     edge_keys.add(key)
 
     def matches(page_index: int, line_index: int, running: str) -> bool:
-        return _matches_running(keys[page_index][line_index], running, line_index in edges[page_index])
+        return _matches_running(keys[page_index][line_index], running, line_index in edges[page_index],
+                                partial_edge_match)
 
     running = None
     candidates = [key for key, found in pages_by_key.items() if len(found) >= MIN_PAGES]
@@ -149,7 +177,7 @@ def remove_running_lines(pages: list[str]) -> tuple[list[str], list[dict]]:
             running = best
 
     cleaned, removed = [], []
-    for page_index, lines in enumerate(split_pages):
+    for page_index, lines in enumerate(split_pages[:own]):
         drop = set()
         for line_index, line in enumerate(lines):
             if line_index in edges[page_index] and PAGE_NUMBER.fullmatch(line.strip()):
@@ -184,14 +212,21 @@ def join_line_break_hyphens(pages: list[str]) -> tuple[list[str], list[dict]]:
     return cleaned, decisions
 
 
-def clean_text_layer_pages(pages: list[str]) -> tuple[list[str], dict]:
+def clean_text_layer_pages(pages: list[str], context_pages: list[str] | tuple[str, ...] = (),
+                           partial_edge_match: bool = False) -> tuple[list[str], dict]:
     """Runs C1, C2, C3 and C4 over all text-layer pages of one item.
+
+    Args:
+        pages: the item's page texts, in page order.
+        context_pages: C2a, neighbouring pages of the same book, used only to find the running line.
+        partial_edge_match: C2b, match OCR-garbled running lines at page edges.
 
     Returns:
         (cleaned pages, {"removed_lines": [...], "hyphens": [...]}) for the run report.
     """
     normalized = [normalize_unicode(text) for text in pages]
-    without_running, removed = remove_running_lines(normalized)
+    context = [normalize_unicode(text) for text in context_pages]
+    without_running, removed = remove_running_lines(normalized, context, partial_edge_match)
     joined, hyphens = join_line_break_hyphens(without_running)
     return [tidy_whitespace(text) for text in joined], {"removed_lines": removed, "hyphens": hyphens}
 

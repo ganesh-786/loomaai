@@ -1,6 +1,7 @@
 """Ingest Looma PDFs page by page: plumbing, cleaning and metadata (fork issues #2, #3, #4).
 
-What: for textbook chapters (their English page range), `pdf` and `worksheet` activities, reads each page from a
+What: for textbook chapters (the page range of each requested language edition), `pdf` and `worksheet` activities,
+reads each page from a
 local copy of Looma's content folder, uses a reviewed transcript for a page when one exists, cleans the text
 and writes one JSON record per page with Looma metadata and provenance, plus a run report.
 Why: main's embed path downloads every PDF, joins its pages, and writes cl_lo/cl_hi back into Mongo. This step
@@ -9,8 +10,14 @@ How (build plane only; the Looma Box never runs it):
     python -m appai.cli.ingest_pdfs --content-dir data/content --ch-id 10S04 --linked            # dry run
     python -m appai.cli.ingest_pdfs --content-dir data/content --ch-id 10S04 --linked --write \\
         --transcripts <transcript run folder> [--allow-unreviewed]
+    python -m appai.cli.ingest_pdfs --content-dir data/content --ch-id 10S04 --ch-id 5SS07.03 --lang en np --write
     Selection: --ch-id (repeatable; --linked adds the pdf/worksheet items whose ch_id has it), --activity-id
-    (repeatable), or --all. English only: lang "np" items are reported as language_not_in_scope.
+    (repeatable), or --all. Languages: --lang en (the default), np, or both. A chapter is read once per requested
+    edition (English: textbooks.fn, chapters.pn/len; Nepali: textbooks.nfn, chapters.npn/nlen); a pdf/worksheet is
+    read when its own lang is requested ("both" and a missing lang count as English, as before). Other items are
+    reported as language_not_in_scope. Nepali pages are OCR'd scans with a footer garbled differently on each page,
+    so they are cleaned with rules C2a/C2b of text_cleaning.py (the 10 neighbouring pages of the book help find the
+    footer); English pages are cleaned exactly as before.
 Inputs: MONGO_URI (default mongodb://localhost:47017, as in the Makefile), MONGO_DB (looma), CONTENT_DIR or
     --content-dir (Looma's content layout), transcript run folders, TRANSCRIPTS_ALLOW_UNREVIEWED=1 or
     --allow-unreviewed, CODE_COMMIT (recorded in the report).
@@ -49,8 +56,13 @@ logger = logging.getLogger(__name__)
 
 ITEM_TYPES = ("chapter", "pdf", "worksheet")
 LINKED_TYPES = ("pdf", "worksheet")
-IN_SCOPE_LANGS = ("en", "both", None)   # English first (Task 1 pilot); "both" items hold English text too
-SKIP_REASONS = {"no_page_range", "no_english_textbook", "language_not_in_scope", "type_not_in_scope"}  # data facts
+LANGS = ("en", "np")                    # Looma's language codes (activities.lang); the order of --lang runs
+IN_SCOPE_LANGS = ("en", "both", None)   # what counts as English; "both" items hold English text too
+SKIP_REASONS = {"no_page_range", "no_english_textbook", "no_nepali_textbook", "language_not_in_scope",
+                "type_not_in_scope"}  # data facts
+# Pages each side of a Nepali chapter read only to find its running footer (C2a). A Grade 5 Social Studies chapter
+# is 3-6 pages; with 10 neighbours on each side the footer was found on 5SS07.03 (0 of 6 removed without them).
+CONTEXT_PAGES = 10
 DEFAULT_MONGO_URI = "mongodb://localhost:47017"   # Makefile:12
 DEFAULT_OUT_DIR = os.path.join("data", "ingest")
 MONGO_TIMEOUT_MS = 5000
@@ -67,6 +79,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--linked", action="store_true", help="also ingest pdf/worksheet items linked to --ch-id")
     parser.add_argument("--activity-id", action="append", default=[], help="activities _id (repeatable)")
     parser.add_argument("--all", action="store_true", help="every chapter, pdf and worksheet activity")
+    parser.add_argument("--lang", nargs="+", choices=LANGS, default=["en"],
+                        help="language editions to read: en (default), np, or both")
     parser.add_argument("--content-dir", default=os.environ.get("CONTENT_DIR"), help="Looma content folder")
     parser.add_argument("--transcripts", action="append", default=[], help="transcript run folder (repeatable)")
     parser.add_argument("--allow-unreviewed", action="store_true",
@@ -77,7 +91,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--run-id", help="override the generated run id")
     parser.add_argument("--mongo-uri", default=os.environ.get("MONGO_URI", DEFAULT_MONGO_URI))
     parser.add_argument("--mongo-db", default=os.environ.get("MONGO_DB", "looma"))
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    args.lang = [lang for lang in LANGS if lang in args.lang]  # fixed order, no repeats
+    return args
 
 
 def check_content_dir(content_dir: str | None) -> str:
@@ -129,14 +145,34 @@ def _activity_for(item: dict):
     return ChapterActivity(item) if item.get("ft") == "chapter" else PdfActivity(item)
 
 
+def _in_scope(lang: str | None, langs: tuple[str, ...]) -> bool:
+    """Whether a pdf/worksheet's own lang was requested; "both" and a missing lang count as English."""
+    return ("en" in langs and lang in IN_SCOPE_LANGS) or (lang in langs and lang not in IN_SCOPE_LANGS)
+
+
+def _context_texts(data: bytes, first_page: int, last_page: int) -> list[str]:
+    """Text of up to CONTEXT_PAGES pages before and after a chapter in its book (C2a); never cleaned or stored."""
+    with fitz.open(stream=data, filetype="pdf") as document:
+        page_count = document.page_count
+    before = (max(1, first_page - CONTEXT_PAGES), first_page - 1)
+    after = (last_page + 1, min(page_count, last_page + CONTEXT_PAGES))
+    return [text for low, high in (before, after) if low <= high for text in extract_page_texts(data, low, high)]
+
+
 def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed: bool,
-                run_id: str) -> tuple[list[dict], dict, dict]:
-    """Plumbing, cleaning and metadata for one activity.
+                run_id: str, langs: tuple[str, ...] = ("en",), edition: str = "en") -> tuple[list[dict], dict, dict]:
+    """Plumbing, cleaning and metadata for one activity (for a chapter: one language edition of it).
+
+    Args:
+        langs: the requested languages (--lang); a pdf/worksheet whose lang is not among them is skipped.
+        edition: for a chapter, the edition to read ("en" or "np"); ignored for other items.
 
     Returns:
         (page records, item report, cleaning details {"removed_lines", "hyphens"} with PDF page numbers).
     """
-    report = {"item_id": str(item["_id"]), "ft": item.get("ft"), "dn": item.get("dn"), "status": "ok",
+    is_chapter = item.get("ft") == "chapter"
+    lang = edition if is_chapter else item.get("lang")
+    report = {"item_id": str(item["_id"]), "ft": item.get("ft"), "dn": item.get("dn"), "lang": lang, "status": "ok",
               "reason": None, "detail": None, "pages": 0}
     details = {"removed_lines": [], "hyphens": []}
 
@@ -146,18 +182,20 @@ def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed:
 
     if item.get("ft") not in ITEM_TYPES:
         return stop("type_not_in_scope", str(item.get("ft")))
-    lang = "en" if item.get("ft") == "chapter" else item.get("lang")
-    if lang not in IN_SCOPE_LANGS:
+    if not is_chapter and not _in_scope(lang, langs):
         return stop("language_not_in_scope", str(lang))
     try:
         activity = _activity_for(item)
     except TypeError:  # ChapterActivity's id pattern did not match
         return stop("bad_chapter_id", str(item.get("ID")))
+    nepali = lang == "np"
     try:
-        source = activity.page_source(db, content_dir)
+        source = activity.page_source(db, content_dir, lang=edition) if is_chapter else \
+            activity.page_source(db, content_dir)
         with open(source.path, "rb") as handle:
             data = handle.read()
         texts = extract_page_texts(data, source.first_page, source.last_page)
+        context = _context_texts(data, source.first_page, source.last_page) if nepali and is_chapter else []
     except PageSourceError as error:
         return stop(error.reason, error.detail)
     except FileNotFoundError:
@@ -167,7 +205,8 @@ def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed:
 
     file_sha256 = hashlib.sha256(data).hexdigest()
     pdf_pages = list(range(source.first_page, source.first_page + len(texts)))
-    cleaned, cleaning = clean_text_layer_pages(texts)
+    # English keeps the reviewed C2 rules unchanged; Nepali OCR pages add C2a (book context) and C2b (garbled footers).
+    cleaned, cleaning = clean_text_layer_pages(texts, context_pages=context, partial_edge_match=nepali)
     offset_vote = printed_page_offset(cleaning["removed_lines"], pdf_pages)
     base = activity.payload() if "dn" in item else {"collection": "activities", "source_id": str(item["_id"]),
                                                      "title": None}
@@ -245,16 +284,19 @@ def run(args: argparse.Namespace, db) -> int:
     transcripts = load_transcript_runs(args.transcripts)
 
     records, removed_lines, hyphens = [], [], []
+    langs = tuple(args.lang)
     for item in items:
-        item_records, item_report, details = ingest_item(item, db, content_dir, transcripts,
-                                                         args.allow_unreviewed, run_id)
-        records += item_records
-        item_reports.append(item_report)
-        removed_lines += [dict(d, item_id=item_report["item_id"]) for d in details["removed_lines"]]
-        hyphens += [dict(d, item_id=item_report["item_id"]) for d in details["hyphens"]]
-        if item_report["status"] != "ok":
-            logger.info("%s %s: %s (%s)", item_report["status"], item_report["item_id"], item_report["reason"],
-                        item_report["detail"])
+        # A chapter is read once per requested edition; any other item once, in its own language.
+        for edition in (langs if item.get("ft") == "chapter" else ("en",)):
+            item_records, item_report, details = ingest_item(item, db, content_dir, transcripts,
+                                                             args.allow_unreviewed, run_id, langs, edition)
+            records += item_records
+            item_reports.append(item_report)
+            removed_lines += [dict(d, item_id=item_report["item_id"]) for d in details["removed_lines"]]
+            hyphens += [dict(d, item_id=item_report["item_id"]) for d in details["hyphens"]]
+            if item_report["status"] != "ok":
+                logger.info("%s %s %s: %s (%s)", item_report["status"], item_report["item_id"], item_report["lang"],
+                            item_report["reason"], item_report["detail"])
 
     markers = Counter()
     for record in records:
@@ -263,6 +305,7 @@ def run(args: argparse.Namespace, db) -> int:
         "items": dict(Counter(r["status"] for r in item_reports)),
         "item_reasons": dict(Counter(r["reason"] for r in item_reports if r["reason"])),
         "pages_by_method": dict(Counter(r["text_method"] for r in records)),
+        "pages_by_lang": dict(Counter(str(r["looma"]["lang"]) for r in records)),
         "fallback_reasons": dict(Counter(r["fallback_reason"] for r in records if r["fallback_reason"])),
         "markers": dict(markers),
         "lines_removed": dict(Counter(line["rule"] for line in removed_lines)),
@@ -283,7 +326,7 @@ def run(args: argparse.Namespace, db) -> int:
         "versions": {"python": platform.python_version(), "pymupdf": fitz.VersionBind},
         "config": {"content_dir": content_dir, "transcripts": args.transcripts,
                    "allow_unreviewed": args.allow_unreviewed, "ch_id": args.ch_id, "linked": args.linked,
-                   "activity_id": args.activity_id, "all": args.all, "mongo_db": args.mongo_db},
+                   "activity_id": args.activity_id, "all": args.all, "lang": args.lang, "mongo_db": args.mongo_db},
         "transcript_runs": transcripts.runs, "transcript_problems": transcripts.problems,
         "counts": counts, "records": len(records), "content_sha256": _content_sha256(records),
         "items": item_reports, "removed_lines": removed_lines, "hyphens": hyphens, "empty_pages": empty_pages,
