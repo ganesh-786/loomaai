@@ -1,0 +1,14 @@
+# Only what the Search page imports, for Streamlit Community Cloud (search_demo/app.py). No torch: the demo model is
+# ONNX. Versions match requirements.txt; tokenizers and numpy match the env the vectors were made with.
+streamlit==1.41.1
+qdrant-client==1.12.1
+onnxruntime==1.31.1
+tokenizers==0.22.2
+numpy==2.5.4
+langchain-core==0.3.65
+langchain-text-splitters==0.3.8
+# Imported on the way in (common/page_metadata.py -> common/activity.py), not used by search
+langchain-huggingface==0.3.0
+pymongo==4.10.1
+PyMuPDF==1.24.13
+requests==2.32.3

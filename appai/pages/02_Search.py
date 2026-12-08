@@ -21,7 +21,7 @@ result line names the model as a candidate. Off by default, so a normal deploy o
 
 How: a Streamlit page of the loomaai app (appai/main.py), served at /loomaai/Search.
 Settings (environment): SEARCH_MODELS_DIR (required), SEARCH_PROFILE, SEARCH_SHOW_CANDIDATES, QDRANT_URL,
-CONTENT_BASE_URL. See docs/search-ui.md.
+QDRANT_API_KEY (Qdrant Cloud only), CONTENT_BASE_URL. See docs/search-ui.md. Hosted alone by search_demo/app.py.
 Side effects: reads Qdrant and the model files; writes nothing.
 """
 
@@ -76,8 +76,8 @@ STYLE = """<style>
 
 @st.cache_resource
 def qdrant(url: str) -> QdrantClient:
-    """One client, shared between users."""
-    return QdrantClient(url=url, timeout=60)
+    """One client, shared between users. QDRANT_API_KEY is for Qdrant Cloud; unset for a local Qdrant."""
+    return QdrantClient(url=url, api_key=os.getenv("QDRANT_API_KEY") or None, timeout=60)
 
 
 @st.cache_data(ttl=COUNT_TTL_S, show_spinner=False)

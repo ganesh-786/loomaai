@@ -10,6 +10,8 @@ Outputs: Hit rows and rate dicts. Side effects: none here; reads Qdrant through 
 
 A result matches when expect_ch is in its chunk's ch_id. A result with no ch_id is "unlabelled": it is not counted as
 right or wrong, and its share is reported, because some videos in the index have no chapter yet.
+chapter_metrics() gives HitRate, Precision, Recall and F1 at K for the ranking before any cutoff; there a result with
+no chapter counts as not relevant.
 """
 
 import csv
@@ -140,6 +142,55 @@ def score(hits: list[Hit], queries: list[Query], cutoff: float) -> dict:
         "rejected": share(sum(not results for results in off), len(off)),
         "results_shown": len(every),
     }
+
+
+KS = (5, 10)  # the K of HitRate@K, Precision@K, Recall@K and F1@K (Retrieval Testing & Evaluation doc, section 3)
+CHAPTER_METRICS = ("hit_rate", "precision", "recall", "f1")
+
+
+def query_chapter_metrics(query: Query, ranked: list[Hit], relevant_total: int, k: int) -> dict:
+    """HitRate, Precision, Recall and F1 at k for one on-topic question, from its results best first.
+
+    A result is relevant when the question's expect_ch is in its ch_id; a result with no chapter counts as not
+    relevant. relevant_total is how many indexed items (videos and PDFs searched) have that chapter.
+
+    Raises:
+        ValueError: the question is off-topic, or no indexed item has its chapter (recall would be undefined).
+    """
+    if query.type == OFFTOPIC:
+        raise ValueError(f"{query.id} {query.lang}: off-topic questions have no relevant items")
+    if relevant_total < 1:
+        raise ValueError(f"{query.id} {query.lang}: no indexed item has chapter {query.expect_ch}")
+    relevant = sum(query.expect_ch in hit.ch_id for hit in ranked[:k])
+    precision, recall = relevant / k, relevant / relevant_total
+    return {"relevant_in_top_k": relevant, "relevant_total": relevant_total, "hit_rate": float(relevant > 0),
+            "precision": precision, "recall": recall,
+            "f1": 2 * precision * recall / (precision + recall) if relevant else 0.0}
+
+
+def chapter_metrics(hits: list[Hit], queries: list[Query], relevant_totals: dict[str, int], k: int) -> list[dict]:
+    """query_chapter_metrics() for every on-topic question, from the hits of one model and kind, before any cutoff.
+
+    Args:
+        hits: one model's hits of one kind (use ALL: videos and PDFs ranked together, as the Search page does).
+        queries: the questions to score; off-topic ones are left out.
+        relevant_totals: chapter -> number of indexed items with that chapter.
+        k: results looked at; the hits must hold at least k results per question (eval --top-k).
+
+    Returns:
+        One row per on-topic question: id, lang, type and the metrics.
+    """
+    ranked: dict[tuple[str, str], list[Hit]] = {}
+    for hit in hits:
+        ranked.setdefault((hit.query.id, hit.query.lang), []).append(hit)
+    rows = []
+    for query in queries:
+        if query.type == OFFTOPIC:
+            continue
+        results = sorted(ranked.get((query.id, query.lang), []), key=lambda hit: hit.rank)
+        rows.append({"id": query.id, "lang": query.lang, "type": query.type, "k": k,
+                     **query_chapter_metrics(query, results, relevant_totals.get(query.expect_ch, 0), k)})
+    return rows
 
 
 def sweep(hits: list[Hit], queries: list[Query]) -> list[dict]:

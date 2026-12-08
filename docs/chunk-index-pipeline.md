@@ -54,7 +54,7 @@ docker run --rm --network none -v "$PWD:/repo:ro" -v "$PWD/data/chunks:/out" -v 
 | `--input` | required | `pages.jsonl` or `dataset.jsonl`. Repeatable. |
 | `--profile` | required | `e5-small` (512 tokens, `passage: ` prefix) or `mpnet` (384 tokens). |
 | `--tokenizer` | required | That model's `tokenizer.json`. |
-| `--target`, `--overlap` | 200, 50 | Sizes in tokens, counted with prefix and special tokens. |
+| `--target`, `--overlap` | 200, 50 | Sizes in tokens, counted with prefix and special tokens. Use 300, 60 for `embeddinggemma-2` (tested 2026-12-08). |
 | `--write`, `--out`, `--run-id` | off, `data/chunks`, generated | Output. An existing run is never overwritten. |
 
 `CODE_COMMIT` (environment variable, default `unknown`) is recorded in the report. Exit codes: `0` done; `1` some rows
@@ -149,7 +149,9 @@ LangChain Embeddings: e5-small (ONNX, full size) or mpnet (baseline)
 data/vectors/<run_id>/  chunks.jsonl (exact copy) + vectors.npy + manifest.json   (only with --write)
 ```
 
-- Row i of `vectors.npy` belongs to line i of `chunks.jsonl`. Only the text is embedded; the metadata is copied unchanged.
+- Row i of `vectors.npy` belongs to line i of `chunks.jsonl`. The text is embedded, plus the chunk's `title` when the
+  profile's passage prefix has `{title}` (`embeddinggemma-2`: `title: <title> | text: <chunk>`, the model's document
+  format). The metadata is copied unchanged.
 - PDF and video are embedded in separate runs. A run that holds both stops.
 - The run is written to `<run_id>.partial`, read back, and then renamed. A finished folder is a whole one.
 - Local files only: no MongoDB, no Qdrant, no network, no downloads.

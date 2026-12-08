@@ -41,8 +41,8 @@ The page opens with the sidebar collapsed and on **e5-small** (`SEARCH_PROFILE` 
 working default, not a decision: [comparisons/embedding-models.md](comparisons/embedding-models.md) has no pick yet.
 
 The **Minimum score** box sets the cutoff: results scoring below it are hidden. Each model starts at
-its own measured value (`min_score` in `appai/common/embedding_profiles.py`: mpnet 0.40, e5-small 0.84) and keeps
-its own value when you switch models. **Reset** puts it back. A changed value lasts for your browser session
+its own measured value (`min_score` in `appai/common/embedding_profiles.py`: mpnet 0.40, e5-small 0.84,
+embeddinggemma-2 0.69) and keeps its own value when you switch models. **Reset** puts it back. A changed value lasts for your browser session
 only; to change the default, edit `min_score` in the profile.
 
 ## What the demo shows today (measured)

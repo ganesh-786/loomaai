@@ -46,8 +46,8 @@ from ..common import rank_metrics
 from ..common.chunk_index import collection_name
 from ..common.chunk_sources import PDF, VIDEO
 from ..common.embedding_profiles import PROFILES, Profile
-from ..common.golden_eval import (ALL, OFFTOPIC, TYPES, Hit, Query, best_cutoff, load_golden, run_queries, score,
-                                  sweep)
+from ..common.golden_eval import (ALL, CHAPTER_METRICS, KS, OFFTOPIC, TYPES, Hit, Query, best_cutoff, chapter_metrics,
+                                  load_golden, run_queries, score, sweep)
 from ..common.golden_labels import ANSWERABLE, Labels, load_labels
 from ..common.regex_baseline import search as regex_search
 from ..common.retrieval import RetrievalError, SearchFilters, build_retrievers
@@ -474,6 +474,78 @@ def labelled_section(rows: list[dict], systems: list[str], reference: str, langs
     return lines
 
 
+def relevant_item_counts(client: QdrantClient, collections: list[str]) -> dict[str, int]:
+    """Chapter -> number of distinct items (videos and PDFs) in the collections that have it: Recall@K's denominator.
+
+    Reads every point's item_id and ch_id (no vectors). An item in two collections is counted once.
+
+    Raises:
+        ApiException: Qdrant can't be reached or refuses the query.
+    """
+    chapters: dict[str, set[str]] = {}
+    for name in collections:
+        offset = None
+        while True:
+            points, offset = client.scroll(name, limit=1000, offset=offset, with_payload=["item_id", "ch_id"],
+                                           with_vectors=False)
+            for point in points:
+                for chapter in point.payload.get("ch_id") or ():
+                    chapters.setdefault(chapter, set()).add(point.payload["item_id"])
+            if offset is None:
+                break
+    return {chapter: len(items) for chapter, items in chapters.items()}
+
+
+def chapter_metric_rows(hits: list[Hit], queries: list[Query], models: list[str],
+                        relevant: dict[str, dict[str, int]], top_k: int) -> list[dict]:
+    """Per question, model and K: HitRate, Precision, Recall and F1 of the ranking of videos and PDFs together."""
+    rows = []
+    for model in models:
+        model_hits, _ = subset(hits, queries, model, ALL)
+        for k in (k for k in KS if k <= top_k):
+            rows += [{"model": model, **row} for row in chapter_metrics(model_hits, queries, relevant[model], k)]
+    return rows
+
+
+def chapter_metric_means(rows: list[dict], models: list[str], langs: list[str]) -> list[dict]:
+    """Means of chapter_metric_rows() per model, K and language ("all" for every language together)."""
+    means = []
+    for model in models:
+        for k in sorted({row["k"] for row in rows}):
+            for lang in [*langs, "all"]:
+                chosen = [row for row in rows if row["model"] == model and row["k"] == k
+                          and (lang == "all" or row["lang"] == lang)]
+                if chosen:
+                    means.append({"model": model, "k": k, "lang": lang, "questions": len(chosen),
+                                  **{name: round(mean([row[name] for row in chosen]), 4) for name in CHAPTER_METRICS}})
+    return means
+
+
+def chapter_metrics_section(means: list[dict], relevant: dict[str, dict[str, int]], queries: list[Query]) -> list[str]:
+    """summary.md section 7: HitRate, Precision, Recall and F1 at K, as the Retrieval Testing & Evaluation doc
+    defines them."""
+    chapters = sorted({query.expect_ch for query in queries if query.type != OFFTOPIC})
+    totals = "; ".join(f"{model}: " + ", ".join(f"{chapter} {counts.get(chapter, 0)}" for chapter in chapters)
+                       for model, counts in relevant.items())
+    lines = ["", "## 7. HitRate, Precision, Recall and F1 at K", "",
+             "Videos and PDFs ranked together, before any cutoff; on-topic questions only (off-topic questions have "
+             "no relevant item: see *rejected* above). A result is relevant when it is from the question's "
+             "`expect_ch`; a result with no chapter counts as not relevant. Per question: HitRate@K is 1 if any of "
+             "the first K is relevant; Precision@K = relevant in the first K / K; Recall@K = relevant in the first K "
+             "/ indexed items of that chapter; F1@K = 2PR / (P + R), 0 when nothing relevant is found. Each is the "
+             f"mean over the questions. Indexed items per chapter (Recall's denominator): {totals}.", ""]
+    for k in sorted({row["k"] for row in means}):
+        lines += [f"### K = {k}", "",
+                  f"| Model | Lang | questions | HitRate@{k} | Precision@{k} | Recall@{k} | F1@{k} |",
+                  "|---|---|---|---|---|---|---|"]
+        lines += [f"| {row['model']} | {row['lang']} | {row['questions']} | {row['hit_rate']:.2f} | "
+                  f"{row['precision']:.2f} | {row['recall']:.2f} | {row['f1']:.2f} |"
+                  for row in means if row["k"] == k]
+        lines.append("")
+    lines += ["`chapter_metrics.csv` holds these means; `chapter_metrics_per_query.csv` the value of every question."]
+    return lines
+
+
 def latency_section(times: dict[str, list[float]]) -> list[str]:
     """summary.md section 6: search time per system. Dev-machine numbers, not Box numbers."""
     lines = ["", "## 6. Search time (this machine: not Box numbers)", "",
@@ -552,6 +624,7 @@ def run(args: argparse.Namespace) -> int:
 
     hits = []
     collections = {}
+    relevant: dict[str, dict[str, int]] = {}  # model -> chapter -> indexed items with it
     times: dict[str, list[float]] = {}
     systems: dict[str, dict[tuple[str, str], list[str]]] = {}
     titles: dict[str, str] = {}
@@ -578,6 +651,7 @@ def run(args: argparse.Namespace) -> int:
         for kind in retrievers:
             name_in_qdrant = collection_name(kind, PROFILES[model])
             collections[name_in_qdrant] = client.get_collection(name_in_qdrant).points_count
+        relevant[model] = relevant_item_counts(client, [collection_name(kind, PROFILES[model]) for kind in retrievers])
         hits += run_queries(model, retrievers, queries, args.top_k)
 
     run_info = {"started": started.isoformat(timespec="seconds"), "code_commit": code_commit(), "top_k": args.top_k, "kinds": list(args.kinds),
@@ -593,7 +667,10 @@ def run(args: argparse.Namespace) -> int:
                 "latency_ms": {system: {"searches": len(values), "p50": round(percentile(values, 0.5), 2),
                                         "p95": round(percentile(values, 0.95), 2)}
                                for system, values in times.items() if values},
-                "latency_note": "this machine, not Box numbers"}
+                "latency_note": "this machine, not Box numbers",
+                "relevant_items": {model: {chapter: counts.get(chapter, 0)
+                                           for chapter in sorted({query.expect_ch for query in queries if query.expect_ch})}
+                                   for model, counts in relevant.items()}}
     write_csv(os.path.join(out, "results.csv"), results_rows(hits, cutoffs))
     write_csv(os.path.join(out, "per_question.csv"), per_question_rows(hits, queries, models, cutoffs))
     write_csv(os.path.join(out, "sweep.csv"), sweep_rows(hits, queries, models, langs, args.kinds))
@@ -617,6 +694,12 @@ def run(args: argparse.Namespace) -> int:
             with open(os.path.join(out, "regex_results.csv"), "w", encoding="utf-8-sig") as file:
                 file.write("id,lang,query,rank,item_id,title\n")
     text += "\n".join(latency_section(times)) + "\n"
+    metric_rows = chapter_metric_rows(hits, queries, models, relevant, args.top_k)
+    if metric_rows:
+        write_csv(os.path.join(out, "chapter_metrics_per_query.csv"), metric_rows)
+        means = chapter_metric_means(metric_rows, models, langs)
+        write_csv(os.path.join(out, "chapter_metrics.csv"), means)
+        text += "\n".join(chapter_metrics_section(means, relevant, queries)) + "\n"
     with open(os.path.join(out, "summary.md"), "w", encoding="utf-8") as file:
         file.write(text)
     write_checksums(out)

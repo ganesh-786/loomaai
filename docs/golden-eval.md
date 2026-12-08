@@ -110,6 +110,8 @@ A new folder per run, `<results folder>/<date>_<time>_<golden set name>/`:
 | `run.json` | golden set hash, models, Qdrant collections and sizes, code commit; labels hash, reference, regex settings, search times |
 | `labelled_per_query.jsonl` | with `--labels`: per system and question, the first 10 results with their grades and the metrics |
 | `regex_results.csv` | with `--regex-baseline` and no labels: Looma's title-search results per question |
+| `chapter_metrics.csv` | HitRate, Precision, Recall and F1 at K=5 and 10, means per model, K and language (section 7) |
+| `chapter_metrics_per_query.csv` | the same four values for every on-topic question |
 | `checksums.sha256` | sha256 of every other file; check with `sha256sum -c checksums.sha256` |
 
 The CSV files open in Excel (UTF-8 with BOM, so Nepali shows correctly).
@@ -136,6 +138,12 @@ The CSV files open in Excel (UTF-8 with BOM, so Nepali shows correctly).
   case-insensitive regex on `dn` or `ndn`, chapters and quizzes left out, sorted by title. Looma's search never returns
   a textbook chapter (`ft` chapter), so a chapter labelled 2 is always missed by the baseline.
 - Search times are from the machine the run was on: not Box numbers.
+- Section 7 (HitRate@K, Precision@K, Recall@K, F1@K, K = 5 and 10, as the Retrieval Testing & Evaluation doc
+  defines them) scores the ranking of videos and PDFs together before any cutoff, on-topic questions only. A result is
+  relevant when it is from `expect_ch`; one with no chapter counts as not relevant. Recall's denominator is the number
+  of indexed items (videos and PDFs searched) with that chapter, read from Qdrant and recorded in `run.json`
+  (`relevant_items`). F1 is computed per question, then averaged. With few relevant items, Precision@K is capped:
+  with 7, Precision@10 can't pass 0.70. Use `--top-k 10` or more for K = 10.
 
 ## Limits
 

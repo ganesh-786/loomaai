@@ -69,6 +69,10 @@ class TokenCounter:
         """Tokens of the passage as embedded: prefix, text and special tokens."""
         return self._count(self.prefix + text, True)
 
+    def with_prefix(self, prefix: str, text: str) -> int:
+        """Tokens of the passage with another prefix (a chunk's own title), and special tokens."""
+        return self._count(prefix + text, True)
+
     def bare(self, text: str) -> int:
         """Tokens of the text alone."""
         return self._count(text, False)

@@ -50,6 +50,7 @@ The score shows closeness in meaning. It is not a percentage.
 |---|---|
 | `mpnet` | 0.40 |
 | `e5-small` | 0.84 |
+| `embeddinggemma-2` | 0.69 |
 
 These are only starting values. We will test and adjust them, and document the final cutoffs later in a separate doc.
 With e5-small, some off-topic questions still pass 0.84 (for example, `how do magnets work`), and a few heredity

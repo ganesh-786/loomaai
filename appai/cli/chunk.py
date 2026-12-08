@@ -34,8 +34,9 @@ from ..common.embedding_profiles import PROFILES as MODELS
 
 logger = logging.getLogger(__name__)
 
-# Token limit and passage prefix of each model.
-PROFILES = {name: (model.max_tokens, model.passage_prefix) for name, model in MODELS.items()}
+# Token limit and passage prefix of each model. A title prefix is counted as "none": the embed step checks the limit
+# again with each chunk's real title.
+PROFILES = {name: (model.max_tokens, model.passage_prefix_for(None)) for name, model in MODELS.items()}
 DEFAULT_OUT_DIR = os.path.join("data", "chunks")
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}")
 

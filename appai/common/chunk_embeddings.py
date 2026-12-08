@@ -80,7 +80,8 @@ def _check_chunk(chunk: dict, where: str, profile: Profile, counter: TokenCounte
              "text does not match text_sha256")
     tokens = counter.full(text)
     _require(tokens == chunk["n_tokens"], where, f"n_tokens is {chunk['n_tokens']}, the tokenizer counts {tokens}")
-    _require(tokens <= profile.max_tokens, where, f"{tokens} tokens, over the limit {profile.max_tokens}")
+    embedded = counter.with_prefix(profile.passage_prefix_for(chunk.get("title")), text)  # as embed_passages sends it
+    _require(embedded <= profile.max_tokens, where, f"{embedded} tokens, over the limit {profile.max_tokens}")
 
 
 def read_chunks(run_dir: str, profile: Profile, tokenizer_file: str) -> list[dict]:
@@ -110,7 +111,7 @@ def read_chunks(run_dir: str, profile: Profile, tokenizer_file: str) -> list[dic
     _require(hashlib.sha256(data.rstrip(b"\n")).hexdigest() == report.get("content_sha256"), CHUNKS_FILE,
              "does not match content_sha256 in report.json")
 
-    counter = TokenCounter(tokenizer_file, profile.max_tokens, profile.passage_prefix)
+    counter = TokenCounter(tokenizer_file, profile.max_tokens, profile.passage_prefix_for(None))  # as chunk.py counts
     items = defaultdict(list)
     for number, chunk in enumerate(chunks, start=1):
         _check_chunk(chunk, f"line {number}", profile, counter)
@@ -181,12 +182,16 @@ class OnnxEmbeddings(Embeddings):
         return (pooled / length).astype(np.float32).tolist()
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        """Embeds passages. Raises EmbeddingError for blank text or text over the limit."""
+        """Embeds passages that have no title. Raises EmbeddingError for blank text or text over the limit."""
+        return self.embed_titled([(None, text) for text in texts])
+
+    def embed_titled(self, passages: list[tuple[str | None, str]]) -> list[list[float]]:
+        """Embeds (title, text) passages; the title fills the profile's TITLE slot. Raises EmbeddingError like above."""
         vectors = []
-        for number, text in enumerate(texts, start=1):
-            vectors.append(self._embed(self._profile.passage_prefix, text))
+        for number, (title, text) in enumerate(passages, start=1):
+            vectors.append(self._embed(self._profile.passage_prefix_for(title), text))
             if number % LOG_EVERY == 0:
-                logger.info("embedded %d of %d", number, len(texts))
+                logger.info("embedded %d of %d", number, len(passages))
         return vectors
 
     def embed_query(self, text: str) -> list[float]:
@@ -201,6 +206,13 @@ def open_session(path: str, threads: int):
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = threads
     return onnxruntime.InferenceSession(path, options, providers=["CPUExecutionProvider"])
+
+
+def embed_passages(model: Embeddings, chunks: list[dict]) -> list[list[float]]:
+    """Embeds chunks in order. An ONNX model gets each chunk's title too (used when its profile's prefix has TITLE)."""
+    if isinstance(model, OnnxEmbeddings):
+        return model.embed_titled([(chunk.get("title"), chunk["text"]) for chunk in chunks])
+    return model.embed_documents([chunk["text"] for chunk in chunks])
 
 
 def load_embeddings(profile: Profile, model_dir: str, threads: int = 4) -> Embeddings:
