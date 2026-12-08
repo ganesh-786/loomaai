@@ -14,10 +14,11 @@ import os
 from dataclasses import dataclass
 
 ONNX, SENTENCE_TRANSFORMERS = "onnx", "sentence-transformers"
-# How an ONNX model's token vectors become one vector: the mean of all tokens, or the first token (CLS). It must be
-# the pooling the model was trained with (its 1_Pooling/config.json); a wrong one raises no error, it only makes the
-# vectors worse.
-MEAN, CLS = "mean", "cls"
+# How an ONNX model's token vectors become one vector: the mean of all tokens, the first token (CLS), or the model's
+# own pooled output "sentence_embedding" (SENTENCE: models whose ONNX graph already pools, such as harrier's last-token
+# pooling). It must be the pooling the model was trained with (its 1_Pooling/config.json); a wrong one raises no
+# error, it only makes the vectors worse.
+MEAN, CLS, SENTENCE = "mean", "cls", "sentence_embedding"
 
 
 @dataclass(frozen=True)
@@ -43,10 +44,11 @@ class Profile:
     # (SEARCH_INFERENCE=cloud, docs/deploy-public-demo.md). Same name is not proof of same vectors:
     # tests/integration/test_cloud_search.py (Q1) checks them against the local files. None: no cloud model.
     cloud_model: str | None = None
+    model_file: str = "model.fp32.onnx"  # ONNX models only: the graph to open, relative to the model folder
 
     def __post_init__(self):
-        if self.pooling not in (MEAN, CLS):
-            raise ValueError(f"{self.name}: pooling {self.pooling!r} is not {MEAN} or {CLS}")
+        if self.pooling not in (MEAN, CLS, SENTENCE):
+            raise ValueError(f"{self.name}: pooling {self.pooling!r} is not {MEAN}, {CLS} or {SENTENCE}")
 
 
 # e5-small's cutoff is provisional and a weak filter: its off-topic scores overlap its on-topic ones.
@@ -102,6 +104,32 @@ PROFILES = {profile.name: profile for profile in (
                "model.onnx_data": "1eebfb28493f67bba03ce0ef64bfdc7fc5a3bd9d7493f818bb1d78cd798416b4",
                "Constant_7_attr__value": "cdf16f72c5d07b36484056e601ed9687f78477e5d85cee85a34f2406b7fb5906",
                "tokenizer.json": "6710678b12670bc442b99edc952c4d996ae309a7020c1fa0096dd245c2faf790"},
+        packages=("onnxruntime",)),
+    # int8 candidates for corpus v2 (docs/experiments/2026-12-09-corpus-v2-retrieval.md). Files are the repos'
+    # onnx/model_quantized.onnx (+ its _data weights) and tokenizer.json at the pinned revision, kept under their repo
+    # paths; their graphs output the pooled, unnormalized "sentence_embedding". Prompts are the models' own: harrier's
+    # README ("web_search_query" instruction; documents get none), EmbeddingGemma 2's
+    # config_sentence_transformers.json ("Retrieval-query" / "Retrieval-document"). The models' long limits are not
+    # used: chunks are 200 tokens like e5's. int8 vectors may vary slightly with the CPU (box-fit test 2026-12-03).
+    Profile(
+        name="harrier-270m-int8", repo="onnx-community/harrier-oss-v1-270m-ONNX",
+        revision="d59c919d0159aea2c19ed7d04288fcdd048d0f9c", license="mit", runtime=ONNX, dims=640, max_tokens=32768,
+        passage_prefix="",
+        query_prefix="Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ",
+        pooling=SENTENCE, model_file="onnx/model_quantized.onnx",
+        files={"onnx/model_quantized.onnx": "44fe93efec64ac3446703403634fd8410c7dabf3814bf00dc0825f1e2dde75c0",
+               "onnx/model_quantized.onnx_data": "a81e3db98eaedd77deafe07d7c3c03b254b7e012790a7a1774295aff03d4fbdf",
+               "tokenizer.json": "ec95be298bea26f90370854faa650744c9fb0a04ca5e5ff95dd3913393ac5e45"},
+        packages=("onnxruntime",)),
+    # Its graph also takes image, video and audio features; text-only calls feed them as zero rows (chunk_embeddings).
+    Profile(
+        name="embeddinggemma-2-int8", repo="onnx-community/embeddinggemma-2-ONNX",
+        revision="daa72c51243991dfcaf9f9137d2c573d8f7790c0", license="apache-2.0", runtime=ONNX, dims=768,
+        max_tokens=8192, passage_prefix="title: none | text: ", query_prefix="task: search result | query: ",
+        pooling=SENTENCE, model_file="onnx/model_quantized.onnx",
+        files={"onnx/model_quantized.onnx": "d06edd601f851c633a2519304cbeb8dc6170d7ceb61b436625c17fb9b6e74953",
+               "onnx/model_quantized.onnx_data": "278a7ff1248c3618e4bd11a607fc54f7bdc7778854230f3956d3f86bd9db4f3b",
+               "tokenizer.json": "4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4"},
         packages=("onnxruntime",)),
 )}
 
