@@ -4,7 +4,9 @@ What: searches every question of the golden set with each model, in videos, in P
 summary.md, per_question.csv, results.csv, sweep.csv and run.json to <out>/<date>_<time>_<golden set name>/.
 Why: compares the models and their cutoffs on the same questions, with numbers. See docs/golden-eval.md.
 With --labels (reviewed relevance labels, appai/common/golden_labels.py) it also ranks every system with nDCG@10,
-Recall@5/10, MRR@10 and Success@1, compares each with a reference model (paired bootstrap interval and sign test),
+Recall@5/10, MRR@10 and Success@1, reports HitRate, Precision, Recall and F1 at 5 and 10 with a 95% bootstrap
+interval (the retrieval-testing metrics approved on 2026-12-08), compares each with a reference model (paired
+bootstrap interval and sign test),
 lists the ten worst questions and writes labelled_per_query.jsonl. With --regex-baseline it runs Looma's current
 search (appai/common/regex_baseline.py) on the same questions as Baseline 0. Every run records search latency and
 writes checksums.sha256 of its files. Models without a cutoff yet (candidates) are scored with every result shown;
@@ -59,6 +61,9 @@ RATES = ("found", "top1", "top1_unlabelled", "top1_wrong", "top3", "shown_right"
 REGEX = "regex"  # Baseline 0's system name in the labelled results
 DEFAULT_MONGO_URI = "mongodb://localhost:47017"  # the port Looma-II publishes looma-db on (Makefile MONGO_URI)
 LABELLED_METRICS = ("ndcg@10", "recall@5", "recall@10", "mrr@10", "success@1")
+# The retrieval-testing table (approved 2026-12-08), in its column order. HitRate@k is Success@k under its usual name.
+RETRIEVAL_METRICS = ("hitrate@5", "precision@5", "recall@5", "f1@5", "hitrate@10", "precision@10", "recall@10", "f1@10")
+RETRIEVAL_HEADERS = ("HitRate@5", "Precision@5", "Recall@5", "F1@5", "HitRate@10", "Precision@10", "Recall@10", "F1@10")
 WORST = 10  # questions listed per system in "worst questions"
 
 
@@ -388,7 +393,13 @@ def query_metrics(ranked: list[str], grades: dict[str, int]) -> dict:
             "recall@10": rank_metrics.recall_at_k(ranked, grades, 10),
             "mrr@10": rank_metrics.reciprocal_rank(ranked, grades, 10),
             "success@1": rank_metrics.success_at_k(ranked, grades, 1),
-            "unjudged@10": rank_metrics.unjudged_at_k(ranked, grades, 10)}
+            "unjudged@10": rank_metrics.unjudged_at_k(ranked, grades, 10),
+            "hitrate@5": rank_metrics.success_at_k(ranked, grades, 5),
+            "hitrate@10": rank_metrics.success_at_k(ranked, grades, 10),
+            "precision@5": rank_metrics.precision_at_k(ranked, grades, 5),
+            "precision@10": rank_metrics.precision_at_k(ranked, grades, 10),
+            "f1@5": rank_metrics.f1_at_k(ranked, grades, 5),
+            "f1@10": rank_metrics.f1_at_k(ranked, grades, 10)}
 
 
 def labelled_rows(systems: dict[str, dict[tuple[str, str], list[str]]], queries: list[Query], labels: Labels,
@@ -413,6 +424,46 @@ def labelled_rows(systems: dict[str, dict[tuple[str, str], list[str]]], queries:
 def mean(values: list[float]) -> float | None:
     """Mean, or None for an empty list."""
     return sum(values) / len(values) if values else None
+
+
+def retrieval_table(answerable: list[dict], systems: list[str], langs: list[str]) -> list[str]:
+    """summary.md section 5, retrieval metrics: HitRate, Precision, Recall and F1 at 5 and 10.
+
+    Each cell is the mean over the answerable questions of that row, with a 95% bootstrap interval, so no single mean
+    is read as exact. Off-topic questions have no relevant item and are left out (their rejection is in sections 1 and 3).
+
+    Args:
+        answerable: labelled rows of answerable questions only (labelled_rows output, filtered).
+        systems: system names in report order.
+        langs: languages in report order.
+
+    Returns:
+        Markdown lines, starting with a blank line and the subsection heading.
+    """
+    def cell(values: list[float]) -> str:
+        if not values:
+            return "–"
+        average, low, high = rank_metrics.mean_ci(values)
+        return f"{average:.3f} [{low:.3f}, {high:.3f}]"
+
+    lines = ["", "### Retrieval metrics at K=5 and K=10", "",
+             "Answerable questions only. Each cell is the mean over the questions of the row, with its 95% bootstrap "
+             "interval in brackets (10,000 resamples, seed 0). HitRate@K: share of questions with a relevant result in "
+             "the first K. Precision@K: relevant results in the first K divided by K (capped when a question has fewer "
+             "than K relevant items). Recall@K: relevant results in the first K divided by all relevant items of the "
+             "question. F1@K: 2PR / (P + R) per question, 0 when both are 0, then averaged.", "",
+             "| System | Lang | Type | n | " + " | ".join(RETRIEVAL_HEADERS) + " |",
+             "|---|---|---|---|" + "---|" * len(RETRIEVAL_HEADERS)]
+    for system in systems:
+        for lang in langs:
+            for kind_of in (*[t for t in TYPES if t != OFFTOPIC], "all"):
+                part = [row for row in answerable if row["system"] == system and row["lang"] == lang
+                        and kind_of in ("all", row["type"])]
+                if not part:
+                    continue
+                cells = [cell([row[name] for row in part if row[name] is not None]) for name in RETRIEVAL_METRICS]
+                lines.append(f"| {system} | {lang} | {kind_of} | {len(part)} | {' | '.join(cells)} |")
+    return lines
 
 
 def labelled_section(rows: list[dict], systems: list[str], reference: str, langs: list[str], labels: Labels) -> list[str]:
@@ -440,6 +491,8 @@ def labelled_section(rows: list[dict], systems: list[str], reference: str, langs
                 means = [fmt(mean([row[name] for row in part if row[name] is not None])) for name in LABELLED_METRICS]
                 lines.append(f"| {system} | {lang} | {kind_of} | {len(part)} | {' | '.join(means)} | "
                              f"{sum(row['unjudged@10'] for row in part)} |")
+
+    lines += retrieval_table(answerable, systems, langs)
 
     lines += ["", f"### Compared with {reference} (nDCG@10, answerable questions)", "",
               "Paired over the same questions. The interval is a 95% bootstrap interval of the mean difference "

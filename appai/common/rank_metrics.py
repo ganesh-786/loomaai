@@ -1,7 +1,9 @@
 """Ranking metrics and paired statistics for scoring search against reviewed relevance labels.
 
-What: Recall@k, Success@k, reciprocal rank, nDCG@k over graded labels (0 not relevant, 1 related, 2 answers it), a
-count of unjudged results, a paired bootstrap interval, an exact sign test and Cohen's kappa.
+What: Recall@k, Precision@k, F1@k, Success@k (HitRate@k), reciprocal rank, nDCG@k over graded labels (0 not
+relevant, 1 related, 2 answers it), a count of unjudged results, a bootstrap interval of a mean and of a paired
+difference, an exact sign test and Cohen's kappa. Precision@k, F1@k and the interval of a mean follow the definitions
+the user approved on 2026-12-08 for the retrieval-testing round (docs/golden-eval.md, "How results are judged").
 Why: golden-set evaluation (docs/golden-eval.md) must rank models with numbers whose uncertainty is shown. With about
 30 questions per language, a small gap between two models is often noise; the interval and the sign test say so.
 How: imported by appai/cli/eval_golden.py and appai/common/golden_labels.py. No command of its own.
@@ -43,6 +45,30 @@ def recall_at_k(ranked: Sequence[str], grades: Mapping[str, int], k: int, min_gr
     if not relevant:
         return None
     return len(relevant & set(ranked[:k])) / len(relevant)
+
+
+def precision_at_k(ranked: Sequence[str], grades: Mapping[str, int], k: int, min_grade: int = 1) -> float | None:
+    """Share of the first k results that are relevant (grade >= min_grade). None when nothing is relevant.
+
+    Always divided by k, even when fewer than k results came back: a system that returns less is not rewarded for it.
+    With few relevant items per question the value is capped (2 relevant items give at most 0.2 at k=10), so read it
+    next to Recall@k. Unjudged items count as not relevant; see unjudged_at_k.
+    """
+    _check(ranked, grades, k)
+    relevant = _relevant(grades, min_grade)
+    if not relevant:
+        return None
+    return len(relevant & set(ranked[:k])) / k
+
+
+def f1_at_k(ranked: Sequence[str], grades: Mapping[str, int], k: int, min_grade: int = 1) -> float | None:
+    """Harmonic mean of Precision@k and Recall@k for one question: 2PR / (P + R), 0.0 when both are 0.
+    None when nothing is relevant. Averaged over questions by the caller (per question, then the mean)."""
+    precision = precision_at_k(ranked, grades, k, min_grade)
+    recall = recall_at_k(ranked, grades, k, min_grade)
+    if precision is None or recall is None:
+        return None
+    return 0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall)
 
 
 def success_at_k(ranked: Sequence[str], grades: Mapping[str, int], k: int, min_grade: int = 1) -> float | None:
@@ -109,6 +135,35 @@ def paired_bootstrap_ci(a: Sequence[float], b: Sequence[float], resamples: int =
     tail = (1 - confidence) / 2
     low, high = means[int(tail * resamples)], means[min(resamples - 1, int((1 - tail) * resamples))]
     return sum(diffs) / size, low, high
+
+
+def mean_ci(values: Sequence[float], resamples: int = 10000, seed: int = 0,
+            confidence: float = 0.95) -> tuple[float, float, float]:
+    """Mean of per-question values, with a percentile bootstrap interval (questions resampled with replacement).
+
+    Shows how far a mean over about 30 questions could move with a different sample of questions; it is reported next
+    to every retrieval metric so a single number is never read as exact.
+
+    Args:
+        values: one value per question (for example Precision@5 of each answerable question).
+        resamples: bootstrap resamples.
+        seed: fixed, so a rerun on the same data gives the same interval.
+        confidence: interval coverage, 0.95 by default.
+
+    Returns:
+        (mean, interval low, interval high).
+
+    Raises:
+        ValueError: the list is empty.
+    """
+    if not values:
+        raise ValueError("need at least one value")
+    rng = random.Random(seed)
+    size = len(values)
+    means = sorted(sum(rng.choices(values, k=size)) / size for _ in range(resamples))
+    tail = (1 - confidence) / 2
+    low, high = means[int(tail * resamples)], means[min(resamples - 1, int((1 - tail) * resamples))]
+    return sum(values) / size, low, high
 
 
 def sign_test(a: Sequence[float], b: Sequence[float]) -> tuple[int, int, int, float]:
