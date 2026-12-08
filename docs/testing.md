@@ -2,7 +2,7 @@
 
 For developers changing loomaai: how to run the tests and the golden-set evaluation, and the latest results.
 
-Last verified: 2026-12-03: tests run on `b0b433ae` plus the changes of branch `feat/p5-15-search-demo-ux` (see
+Last verified: 2026-12-08: tests run on `11cb3f30` plus the changes of branch `test/p5-18-retrieval-metrics` (see
 "Latest results")
 
 ## Unit tests
@@ -45,6 +45,7 @@ Model scorecard: [comparisons/embedding-models.md](comparisons/embedding-models.
 ## Latest results
 | Date | Commit | Command | Passed | Failed | Skipped | Notes |
 |---|---|---|---|---|---|---|
+| 2026-12-08 | `11cb3f30` + uncommitted changes: HitRate, Precision, Recall and F1 at 5 and 10 with 95% intervals (`test/p5-18-retrieval-metrics`) | `python -m unittest discover -s tests -t .` (image command above, `--network none`, repo mounted read-only) | 449 | 0 | 37 | baseline on `11cb3f30` before the change: 434 / 0 / 37 (the 3 box-fit test files left out: their code is not on this branch). 15 new tests (`test_rank_metrics.py` 12, `test_eval_golden.py` 3) and 4 new checks in the whole-run test. Before the code, the 2 modules gave 52 run, 16 errors: `precision_at_k`, `f1_at_k`, `mean_ci` missing; `hitrate@5` / `precision@5` keys and the new table missing. No labelled run: labels not graded yet |
 | 2026-12-03 | `b0b433ae` + uncommitted changes: grade filter removed (index is Grade 10 only; the user's decision) | `python -m unittest discover -s tests -t .` (image command above, read-only), then the Search page integration test with `SEARCH_IT_MODELS="e5-small mpnet"`, 3 GB cap | 434 + 1 | 0 | 37 | 442 − 7 grade-filter tests (`test_retrieval.py`) − 2 grade page tests + 1 test that the page has no grade control and searches unfiltered. Integration unchanged: e5-small 1 / 1, mpnet 8 / 1, Heredity chapter first (not Box numbers) |
 | 2026-12-03 | `b0b433ae` + uncommitted changes: tester settings moved to a right column (1/4) | `python -m unittest discover -s tests -t .` (image command above, read-only), then the Search page integration test with `SEARCH_IT_MODELS="e5-small mpnet"`, 3 GB cap | 442 + 1 | 0 | 37 | 1 new layout test. First run: 2 failures, because AppTest 1.41 takes an expander with `icon=` for `st.status`; the icon is now in the label. Integration: e5-small 1 / 1, mpnet 8 / 1, Heredity chapter first (not Box numbers: 5.6 s and 12.0 s load) |
 | 2026-12-03 | `b0b433ae` + uncommitted changes: Search page demo view (`feat/p5-15-search-demo-ux`) | read-only measurement with the page's default settings (e5-small, 0.84, Max results 10, one ranked list) on the evaluation Qdrant, 38 golden questions | n/a | n/a | n/a | a check, not a gate: expected chapter shown 30/30 (rank 1: keyword 7, textbook 7, student 2); off-topic 4/8 empty; grade filter as designed; p50 80 ms, p95 134 ms (not Box numbers). Details: [search-ui.md](search-ui.md#what-the-demo-shows-today-measured) |
