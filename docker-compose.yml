@@ -54,3 +54,21 @@ services:
       - ./data/qdrant:/qdrant/storage
     networks:
       - loomanet
+  # Opt-in Qdrant for golden-set evaluations (docs/golden-eval.md), never started by a plain `docker compose up`.
+  # It has its own storage, so evaluation collections never replace the ones the Search page reads; each corpus gets
+  # its own folder, because collection names (chunks-<kind>-<model>-<rev8>) don't say which corpus they hold.
+  # Start: QDRANT_EVAL_STORAGE=./data/qdrant-eval-<corpus> docker compose --profile eval up -d looma-qdrant-eval
+  # Stop:  docker compose --profile eval stop looma-qdrant-eval
+  looma-qdrant-eval:
+    # Same Qdrant version as looma-qdrant; the unprivileged image runs as uid 1000, so the storage stays owned by the
+    # user who made it, not root.
+    image: qdrant/qdrant:v1.12.6-unprivileged
+    container_name: looma-qdrant-eval
+    profiles: ["eval"]
+    ports:
+      - 127.0.0.1:${QDRANT_EVAL_PORT:-46334}:6333 # this machine only
+    restart: "no"
+    volumes:
+      - ${QDRANT_EVAL_STORAGE:-./data/qdrant-eval}:/qdrant/storage
+    networks:
+      - loomanet
