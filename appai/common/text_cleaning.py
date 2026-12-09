@@ -1,4 +1,4 @@
-"""Cleaning of PDF page text before chunking: text layer (rules C1-C4) and transcripts (rules M1-M9).
+"""Cleaning of PDF page text before chunking: text layer (rules C1-C6) and transcripts (rules M1-M9).
 
 What: removes running footers and page numbers, rejoins words split by a line-break hyphen, normalizes Unicode
 and whitespace, and turns transcript markers such as "[Figure 4.1: ...]" into plain words.
@@ -33,6 +33,13 @@ Rules:
        trimming, is OCR output of a picture, not text (ocr_fragments(); the caller empties it and reports it).
        Fixed on 2026-12-08 before re-running: 20 such pages in the Grade 5 Social Studies Nepali book (page 80 of it:
        591 lines, 98% scraps such as "ae", "छि"), none among its 507 English pages or Nepali 10S04 / 5SS07.03 pages.
+    C6 Wrong script (Nepali pages only): a cleaned page with 100+ letters (letters and combining marks) of which
+       under 40% are Devanagari is OCR junk read in the wrong script (low_devanagari(); the caller empties it and
+       reports it). The 40% flag was fixed in the corpus-v2 plan (gate I2, 2026-12-08); the rule was added on
+       2026-12-09 after gate I2 found it missing: 5 such pages (Science 10 Nepali p370, Social Studies 5 Nepali
+       p61, p68, p108, p145; 10-29% Devanagari, all junk such as "bar jo\\nnape\\neea ae Age") were indexed and led
+       0.8-7.2% of top-10 PDF results. C5 misses them because their lines are long. The other 598 Nepali pages
+       read 40% or more Devanagari.
     M1 [Figure N: caption] -> "Figure N caption"   M2 [Figure text: a; b] -> "a; b"
     M3 [Callouts: ...], [Screenshot text: ...] -> their words
     M4 [Table] rows [End table] -> rows with cells joined by "; ", empty cells dropped
@@ -66,6 +73,9 @@ WORD = re.compile(r"[^\W\d_]+")
 FRAGMENT_MIN_LINES = 20  # C5: a page needs this many non-empty lines before it can be judged scraps
 FRAGMENT_MAX_CHARS = 4   # C5: a line this short or shorter is a scrap ("ae", "छि", "4g")
 FRAGMENT_SHARE = 0.5     # C5: the share of scrap lines that makes the page scraps
+SCRIPT_MIN_LETTERS = 100      # C6: fewer letters (a figure page of Latin labels such as "DNA") is not judged
+DEVANAGARI_MIN_SHARE = 0.4    # C6: a Nepali page under this share of Devanagari letters is junk (gate I2 flag)
+DEVANAGARI = ("ऀ", "ॿ")  # C6: the Devanagari Unicode block, first and last code point
 
 TABLE_BLOCK = re.compile(r"\[Table\][ \t]*\n(.*?)\n?[ \t]*\[End table\]", re.S)
 CONCEPT_MAP_BLOCK = re.compile(r"\[Concept map\][ \t]*\n?(.*?)\n?[ \t]*\[End concept map\]", re.S)
@@ -108,6 +118,27 @@ def ocr_fragments(text: str) -> dict | None:
         return None
     short = sum(1 for line in lines if len(line) <= FRAGMENT_MAX_CHARS)
     return {"lines": len(lines), "short_lines": short} if short >= FRAGMENT_SHARE * len(lines) else None
+
+
+def low_devanagari(text: str) -> dict | None:
+    """C6: whether a cleaned Nepali page is OCR junk in the wrong script. The caller applies it to Nepali pages only.
+
+    Letters are Unicode letters plus combining marks, so Devanagari vowel signs (ि, ा) count; digits (४), the
+    danda (।) and punctuation don't.
+
+    Args:
+        text: one page after cleaning.
+
+    Returns:
+        {"letters": letters on the page, "devanagari_share": the Devanagari share of them, rounded to 3 places}
+        when the page has at least SCRIPT_MIN_LETTERS letters and the share is under DEVANAGARI_MIN_SHARE;
+        otherwise None.
+    """
+    letters = [c for c in text if c.isalpha() or unicodedata.category(c) in ("Mn", "Mc")]
+    if len(letters) < SCRIPT_MIN_LETTERS:
+        return None
+    share = sum(1 for c in letters if DEVANAGARI[0] <= c <= DEVANAGARI[1]) / len(letters)
+    return {"letters": len(letters), "devanagari_share": round(share, 3)} if share < DEVANAGARI_MIN_SHARE else None
 
 
 def _letter_words(line: str) -> list[str]:
