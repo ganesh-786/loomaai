@@ -1,0 +1,361 @@
+id,group,lang,variant,query,review,reviewer,note
+K01-typo,K01,en,typo,Heerdity,,,seeded typo rule
+K01-keywords,K01,en,keywords,heredity meaning,,,"draft, needs review"
+K01-casual,K01,en,casual,whats heredity,,,"draft, needs review"
+K02-typo,K02,en,typo,Geentics,,,seeded typo rule
+K02-keywords,K02,en,keywords,genetics definition,,,"draft, needs review"
+K02-casual,K02,en,casual,what does genetics mean,,,"draft, needs review"
+K03-typo,K03,en,typo,Gnee,,,seeded typo rule
+K03-keywords,K03,en,keywords,gene meaning biology,,,"draft, needs review"
+K03-casual,K03,en,casual,whats a gene,,,"draft, needs review"
+K04-typo,K04,en,typo,Chormosome,,,seeded typo rule
+K04-keywords,K04,en,keywords,chromosome structure,,,"draft, needs review"
+K04-casual,K04,en,casual,what are chromosomes,,,"draft, needs review"
+K05-typo,K05,en,typo,DAN,,,seeded typo rule
+K05-keywords,K05,en,keywords,DNA structure,,,"draft, needs review"
+K05-casual,K05,en,casual,what is dna made of,,,"draft, needs review"
+K06-typo,K06,en,typo,Dmoinant traits,,,seeded typo rule
+K06-keywords,K06,en,keywords,dominant character,,,"draft, needs review"
+K06-casual,K06,en,casual,what does dominant trait mean,,,"draft, needs review"
+K07-typo,K07,en,typo,Recesisve traits,,,seeded typo rule
+K07-keywords,K07,en,keywords,recessive character,,,"draft, needs review"
+K07-casual,K07,en,casual,what is a recessive trait,,,"draft, needs review"
+K08-typo,K08,en,typo,Mendel's epxeriment,,,seeded typo rule
+K08-keywords,K08,en,keywords,Mendel pea plant experiment,,,"draft, needs review"
+K08-casual,K08,en,casual,what did mendel do with peas,,,"draft, needs review"
+K09-typo,K09,en,typo,Sex deetrmination,,,seeded typo rule
+K09-keywords,K09,en,keywords,sex determination humans,,,"draft, needs review"
+K09-casual,K09,en,casual,how is a baby boy or girl decided,,,"draft, needs review"
+K10-typo,K10,en,typo,Genetic varitaion,,,seeded typo rule
+K10-keywords,K10,en,keywords,variation genetics,,,"draft, needs review"
+K10-casual,K10,en,casual,why are living things different from each other,,,"draft, needs review"
+T01-typo,T01,en,typo,What is heredtiy?,,,seeded typo rule
+T01-keywords,T01,en,keywords,heredity definition,,,"draft, needs review"
+T01-casual,T01,en,casual,heredity means what,,,"draft, needs review"
+T02-typo,T02,en,typo,Define geentics.,,,seeded typo rule
+T02-keywords,T02,en,keywords,genetics meaning,,,"draft, needs review"
+T02-casual,T02,en,casual,genetics means what in simple words,,,"draft, needs review"
+T03-typo,T03,en,typo,Waht is a gene?,,,seeded typo rule
+T03-keywords,T03,en,keywords,gene definition,,,"draft, needs review"
+T03-casual,T03,en,casual,gene meaning in simple words,,,"draft, needs review"
+T04-typo,T04,en,typo,What is the role of chromsoomes in heredity?,,,seeded typo rule
+T04-keywords,T04,en,keywords,chromosomes role heredity,,,"draft, needs review"
+T04-casual,T04,en,casual,what do chromosomes do in heredity,,,"draft, needs review"
+T05-typo,T05,en,typo,Differenitate between dominant and recessive traits.,,,seeded typo rule
+T05-keywords,T05,en,keywords,dominant vs recessive traits,,,"draft, needs review"
+T05-casual,T05,en,casual,difference between dominant and recessive,,,"draft, needs review"
+T06-typo,T06,en,typo,Describe Mendel's exepriment on pea plants.,,,seeded typo rule
+T06-keywords,T06,en,keywords,Mendel experiment pea plants,,,"draft, needs review"
+T06-casual,T06,en,casual,explain mendels pea experiment,,,"draft, needs review"
+T07-typo,T07,en,typo,How is the sex of a human child determnied?,,,seeded typo rule
+T07-keywords,T07,en,keywords,human sex determination XX XY,,,"draft, needs review"
+T07-casual,T07,en,casual,how is it decided if a baby is a boy or a girl,,,"draft, needs review"
+T08-typo,T08,en,typo,What is genetic varaition?,,,seeded typo rule
+T08-keywords,T08,en,keywords,genetic variation definition,,,"draft, needs review"
+T08-casual,T08,en,casual,what does genetic variation mean,,,"draft, needs review"
+T09-typo,T09,en,typo,What is the diffeernce between heredity and variation?,,,seeded typo rule
+T09-keywords,T09,en,keywords,heredity vs variation,,,"draft, needs review"
+T09-casual,T09,en,casual,heredity and variation difference,,,"draft, needs review"
+T10-typo,T10,en,typo,Why are genes imoprtant in heredity?,,,seeded typo rule
+T10-keywords,T10,en,keywords,importance of genes heredity,,,"draft, needs review"
+T10-casual,T10,en,casual,why do genes matter for heredity,,,"draft, needs review"
+S01-typo,S01,en,typo,Why do childern look like their parents?,,,seeded typo rule
+S01-keywords,S01,en,keywords,children resemble parents,,,"draft, needs review"
+S01-casual,S01,en,casual,why kids look like parents,,,"draft, needs review"
+S02-typo,S02,en,typo,How do parents pass their quailties to their children?,,,seeded typo rule
+S02-keywords,S02,en,keywords,parents qualities passed to children,,,"draft, needs review"
+S02-casual,S02,en,casual,how do parents give their features to kids,,,"draft, needs review"
+S03-typo,S03,en,typo,Why do some childern have their father's eyes?,,,seeded typo rule
+S03-keywords,S03,en,keywords,child father's eyes inherited,,,"draft, needs review"
+S03-casual,S03,en,casual,why do i have my dads eyes,,,"draft, needs review"
+S04-typo,S04,en,typo,Can a child look diffeernt from both parents?,,,seeded typo rule
+S04-keywords,S04,en,keywords,child different from parents,,,"draft, needs review"
+S04-casual,S04,en,casual,can a kid look nothing like mom and dad,,,"draft, needs review"
+S05-typo,S05,en,typo,Why are brtohers and sisters not exactly alike?,,,seeded typo rule
+S05-keywords,S05,en,keywords,siblings differences,,,"draft, needs review"
+S05-casual,S05,en,casual,why dont siblings look the same,,,"draft, needs review"
+S06-typo,S06,en,typo,How does a baby get its mother's and father's characterisitcs?,,,seeded typo rule
+S06-keywords,S06,en,keywords,baby inherits parents characteristics,,,"draft, needs review"
+S06-casual,S06,en,casual,how does a baby get stuff from mom and dad,,,"draft, needs review"
+S07-typo,S07,en,typo,Why do some family members have curly hair while others have stragiht hair?,,,seeded typo rule
+S07-keywords,S07,en,keywords,curly straight hair family inheritance,,,"draft, needs review"
+S07-casual,S07,en,casual,why is my hair curly but my brothers is straight,,,"draft, needs review"
+S08-typo,S08,en,typo,Does a child inherit all characteristcis from its parents?,,,seeded typo rule
+S08-keywords,S08,en,keywords,child inherits all characteristics,,,"draft, needs review"
+S08-casual,S08,en,casual,do kids get every trait from parents,,,"draft, needs review"
+S09-typo,S09,en,typo,Why do children from the same family look dfiferent?,,,seeded typo rule
+S09-keywords,S09,en,keywords,same family children different looks,,,"draft, needs review"
+S09-casual,S09,en,casual,why do kids in one family look different,,,"draft, needs review"
+S10-typo,S10,en,typo,How are chraacteristics transferred from one generation to another?,,,seeded typo rule
+S10-keywords,S10,en,keywords,characteristics transfer generations,,,"draft, needs review"
+S10-casual,S10,en,casual,how do traits go from parents to grandkids,,,"draft, needs review"
+K01-typo,K01,ne,typo,वंशानूक्रम,,,seeded typo rule
+K01-keywords,K01,ne,keywords,वंशानुक्रम अर्थ,,,"draft, needs review"
+K01-casual,K01,ne,casual,वंशानुक्रम भनेको के,,,"draft, needs review"
+K02-typo,K02,ne,typo,आनूवंशिकी,,,seeded typo rule
+K02-keywords,K02,ne,keywords,आनुवंशिकी परिभाषा,,,"draft, needs review"
+K02-casual,K02,ne,casual,आनुवंशिकी भनेको के हो,,,"draft, needs review"
+K03-typo,K03,ne,typo,जीन,,,seeded typo rule
+K03-keywords,K03,ne,keywords,जिन अर्थ जीवविज्ञान,,,"draft, needs review"
+K03-casual,K03,ne,casual,जिन भनेको के हो,,,"draft, needs review"
+K04-typo,K04,ne,typo,गूणसूत्र,,,seeded typo rule
+K04-keywords,K04,ne,keywords,गुणसूत्र बनावट,,,"draft, needs review"
+K04-casual,K04,ne,casual,गुणसूत्र भनेको के हो,,,"draft, needs review"
+K05-typo,K05,ne,typo,डिएनए,,,seeded typo rule
+K05-keywords,K05,ne,keywords,डीएनए बनावट,,,"draft, needs review"
+K05-casual,K05,ne,casual,डीएनए केले बनेको हुन्छ,,,"draft, needs review"
+K06-typo,K06,ne,typo,प्रभावि गुण,,,seeded typo rule
+K06-keywords,K06,ne,keywords,प्रभावी गुण अर्थ,,,"draft, needs review"
+K06-casual,K06,ne,casual,प्रभावी गुण भनेको के हो,,,"draft, needs review"
+K07-typo,K07,ne,typo,अप्रभावी गूण,,,seeded typo rule
+K07-keywords,K07,ne,keywords,अप्रभावी गुण अर्थ,,,"draft, needs review"
+K07-casual,K07,ne,casual,अप्रभावी गुण भनेको के,,,"draft, needs review"
+K08-typo,K08,ne,typo,मन्डेलको प्रयोग,,,seeded typo rule
+K08-keywords,K08,ne,keywords,मेन्डेल केराउ प्रयोग,,,"draft, needs review"
+K08-casual,K08,ne,casual,मेन्डेलले केराउमा के गरे,,,"draft, needs review"
+K09-typo,K09,ne,typo,लीङ्ग निर्धारण,,,seeded typo rule
+K09-keywords,K09,ne,keywords,मानिसमा लिङ्ग निर्धारण,,,"draft, needs review"
+K09-casual,K09,ne,casual,बच्चा छोरा कि छोरी कसरी हुन्छ,,,"draft, needs review"
+K10-typo,K10,ne,typo,आनुवंशिक विवीधता,,,seeded typo rule
+K10-keywords,K10,ne,keywords,विविधता आनुवंशिकी,,,"draft, needs review"
+K10-casual,K10,ne,casual,जीवहरू किन एकअर्काभन्दा फरक हुन्छन्,,,"draft, needs review"
+T01-typo,T01,ne,typo,वंशानूक्रम भनेको के हो?,,,seeded typo rule
+T01-keywords,T01,ne,keywords,वंशानुक्रम परिभाषा,,,"draft, needs review"
+T01-casual,T01,ne,casual,वंशानुक्रम भन्नाले के बुझिन्छ,,,"draft, needs review"
+T02-typo,T02,ne,typo,आनुवंशीकीको परिभाषा दिनुहोस्।,,,seeded typo rule
+T02-keywords,T02,ne,keywords,आनुवंशिकी अर्थ,,,"draft, needs review"
+T02-casual,T02,ne,casual,आनुवंशिकी भनेको के हो सजिलोसँग भन्नुस्,,,"draft, needs review"
+T03-typo,T03,ne,typo,जीन भनेको के हो?,,,seeded typo rule
+T03-keywords,T03,ne,keywords,जिन परिभाषा,,,"draft, needs review"
+T03-casual,T03,ne,casual,जिन भन्नाले के बुझिन्छ,,,"draft, needs review"
+T04-typo,T04,ne,typo,वंशानुक्रममा गुणसूत्रको भूमीका के हुन्छ?,,,seeded typo rule
+T04-keywords,T04,ne,keywords,गुणसूत्र भूमिका वंशानुक्रम,,,"draft, needs review"
+T04-casual,T04,ne,casual,वंशानुक्रममा गुणसूत्रले के काम गर्छ,,,"draft, needs review"
+T05-typo,T05,ne,typo,प्रभावी र अप्रभावी गुणबिच फरक छुट्याउनुहोस्।,,,seeded typo rule
+T05-keywords,T05,ne,keywords,प्रभावी अप्रभावी गुण फरक,,,"draft, needs review"
+T05-casual,T05,ne,casual,प्रभावी र अप्रभावी गुणमा के फरक छ,,,"draft, needs review"
+T06-typo,T06,ne,typo,केराउको बोटमा मेन्डेलले गरेको प्रयोग वर्णन गर्नूहोस्।,,,seeded typo rule
+T06-keywords,T06,ne,keywords,मेन्डेल केराउ बोट प्रयोग,,,"draft, needs review"
+T06-casual,T06,ne,casual,मेन्डेलको केराउ प्रयोग बुझाइदिनुस्,,,"draft, needs review"
+T07-typo,T07,ne,typo,मानिसको सन्तानको लिङ्ग कसरी नीर्धारण हुन्छ?,,,seeded typo rule
+T07-keywords,T07,ne,keywords,मानव लिङ्ग निर्धारण XX XY,,,"draft, needs review"
+T07-casual,T07,ne,casual,बच्चा छोरा वा छोरी हुने कुरा कसरी तय हुन्छ,,,"draft, needs review"
+T08-typo,T08,ne,typo,आनुवंशिक वीविधता भनेको के हो?,,,seeded typo rule
+T08-keywords,T08,ne,keywords,आनुवंशिक विविधता परिभाषा,,,"draft, needs review"
+T08-casual,T08,ne,casual,आनुवंशिक विविधता भन्नाले के बुझिन्छ,,,"draft, needs review"
+T09-typo,T09,ne,typo,वंशानुक्रम र विविधताबिच के फरक छ?,,,seeded typo rule
+T09-keywords,T09,ne,keywords,वंशानुक्रम विविधता फरक,,,"draft, needs review"
+T09-casual,T09,ne,casual,वंशानुक्रम र विविधता फरक के हो,,,"draft, needs review"
+T10-typo,T10,ne,typo,वंशानुक्रममा जीन किन महत्त्वपूर्ण हुन्छन्?,,,seeded typo rule
+T10-keywords,T10,ne,keywords,जिनको महत्त्व वंशानुक्रम,,,"draft, needs review"
+T10-casual,T10,ne,casual,वंशानुक्रमका लागि जिन किन चाहिन्छ,,,"draft, needs review"
+S01-typo,S01,ne,typo,छोराछोरि किन आमाबुबा जस्तै देखिन्छन्?,,,seeded typo rule
+S01-keywords,S01,ne,keywords,छोराछोरी आमाबुबा जस्तै,,,"draft, needs review"
+S01-casual,S01,ne,casual,बच्चाहरू किन बाउआमा जस्तै हुन्छन्,,,"draft, needs review"
+S02-typo,S02,ne,typo,आमाबुबाको गूण बच्चामा कसरी सर्छ?,,,seeded typo rule
+S02-keywords,S02,ne,keywords,आमाबुबाको गुण बच्चामा सर्नु,,,"draft, needs review"
+S02-casual,S02,ne,casual,बाउआमाको गुण बच्चामा कसरी आउँछ,,,"draft, needs review"
+S03-typo,S03,ne,typo,केही बच्चाको आँखा बुबाको जस्तै किन हून्छ?,,,seeded typo rule
+S03-keywords,S03,ne,keywords,बच्चाको आँखा बुबाको जस्तै,,,"draft, needs review"
+S03-casual,S03,ne,casual,मेरो आँखा बुबाको जस्तो किन छ,,,"draft, needs review"
+S04-typo,S04,ne,typo,बच्चा आमाबुबा दूवैभन्दा फरक देखिन सक्छ?,,,seeded typo rule
+S04-keywords,S04,ne,keywords,बच्चा आमाबुबाभन्दा फरक,,,"draft, needs review"
+S04-casual,S04,ne,casual,बच्चा आमा र बुबा कसैसँग नमिल्न सक्छ,,,"draft, needs review"
+S05-typo,S05,ne,typo,एउटै आमाबुबाका दाजुभाइ दिदिबहिनी पनि किन फरक हुन्छन्?,,,seeded typo rule
+S05-keywords,S05,ne,keywords,दाजुभाइ दिदीबहिनी फरक,,,"draft, needs review"
+S05-casual,S05,ne,casual,दाजुभाइ दिदीबहिनी किन उस्तै देखिँदैनन्,,,"draft, needs review"
+S06-typo,S06,ne,typo,बच्चामा आमा र बुबाको गुण कसरि आउँछ?,,,seeded typo rule
+S06-keywords,S06,ne,keywords,बच्चामा आमाबुबाको गुण,,,"draft, needs review"
+S06-casual,S06,ne,casual,बच्चाले आमा र बुबाको गुण कसरी पाउँछ,,,"draft, needs review"
+S07-typo,S07,ne,typo,एउटै परिवारमा कसैको कपाल घुम्रिएको र कसैको सीधा किन हुन्छ?,,,seeded typo rule
+S07-keywords,S07,ne,keywords,घुम्रिएको सिधा कपाल परिवार,,,"draft, needs review"
+S07-casual,S07,ne,casual,मेरो कपाल घुम्रिएको तर दाइको सिधा किन,,,"draft, needs review"
+S08-typo,S08,ne,typo,बच्चाले आमाबूबाका सबै गुण पाउँछ त?,,,seeded typo rule
+S08-keywords,S08,ne,keywords,बच्चाले पाउने आमाबुबाका गुण,,,"draft, needs review"
+S08-casual,S08,ne,casual,बच्चामा बाउआमाका सबै गुण आउँछन् कि आउँदैनन्,,,"draft, needs review"
+S09-typo,S09,ne,typo,एउटै परीवारका बच्चाहरूको रूप किन फरक हुन्छ?,,,seeded typo rule
+S09-keywords,S09,ne,keywords,एउटै परिवार बच्चा फरक रूप,,,"draft, needs review"
+S09-casual,S09,ne,casual,एउटै घरका बच्चा किन फरक देखिन्छन्,,,"draft, needs review"
+S10-typo,S10,ne,typo,एउटा पूस्ताबाट अर्को पुस्तामा गुण कसरी सर्छ?,,,seeded typo rule
+S10-keywords,S10,ne,keywords,पुस्तादेखि पुस्तामा गुण सर्ने,,,"draft, needs review"
+S10-casual,S10,ne,casual,हजुरबुबाको गुण नातिमा कसरी आउँछ,,,"draft, needs review"
+GK01-typo,GK01,en,typo,Physcial regions of Nepal,,,seeded typo rule
+GK01-keywords,GK01,en,keywords,Nepal geographical regions,,,"draft, needs review"
+GK01-casual,GK01,en,casual,what are the regions of nepal,,,"draft, needs review"
+GK01-typo,GK01,ne,typo,नेपालको प्राकृतिक स्वरुप,,,seeded typo rule
+GK01-keywords,GK01,ne,keywords,नेपालका भौगोलिक क्षेत्र,,,"draft, needs review"
+GK01-casual,GK01,ne,casual,नेपालको भूबनोट कस्तो छ,,,"draft, needs review"
+GK02-typo,GK02,en,typo,Himalyaan region,,,seeded typo rule
+GK02-keywords,GK02,en,keywords,mountain region Nepal,,,"draft, needs review"
+GK02-casual,GK02,en,casual,what is the himal region like,,,"draft, needs review"
+GK02-typo,GK02,ne,typo,हीमाली प्रदेश,,,seeded typo rule
+GK02-keywords,GK02,ne,keywords,हिमाली क्षेत्र नेपाल,,,"draft, needs review"
+GK02-casual,GK02,ne,casual,हिमाली प्रदेश कस्तो ठाउँ हो,,,"draft, needs review"
+GK03-typo,GK03,en,typo,Hilly rgeion,,,seeded typo rule
+GK03-keywords,GK03,en,keywords,hill region Nepal,,,"draft, needs review"
+GK03-casual,GK03,en,casual,what is the hilly area of nepal like,,,"draft, needs review"
+GK03-typo,GK03,ne,typo,पहाडि प्रदेश,,,seeded typo rule
+GK03-keywords,GK03,ne,keywords,पहाडी क्षेत्र नेपाल,,,"draft, needs review"
+GK03-casual,GK03,ne,casual,पहाडी प्रदेश कस्तो हुन्छ,,,"draft, needs review"
+GK04-typo,GK04,en,typo,Terai rgeion,,,seeded typo rule
+GK04-keywords,GK04,en,keywords,Terai plains Nepal,,,"draft, needs review"
+GK04-casual,GK04,en,casual,tell me about the terai,,,"draft, needs review"
+GK04-typo,GK04,ne,typo,तरई प्रदेश,,,seeded typo rule
+GK04-keywords,GK04,ne,keywords,तराई समथर भूभाग,,,"draft, needs review"
+GK04-casual,GK04,ne,casual,तराईको बारेमा भन्नुस्,,,"draft, needs review"
+GK05-typo,GK05,en,typo,Climtae of Nepal,,,seeded typo rule
+GK05-keywords,GK05,en,keywords,Nepal weather climate,,,"draft, needs review"
+GK05-casual,GK05,en,casual,whats the weather like in nepal,,,"draft, needs review"
+GK05-typo,GK05,ne,typo,नेपालको हावापानि,,,seeded typo rule
+GK05-keywords,GK05,ne,keywords,नेपाल मौसम हावापानी,,,"draft, needs review"
+GK05-casual,GK05,ne,casual,नेपालको मौसम कस्तो हुन्छ,,,"draft, needs review"
+GK06-typo,GK06,en,typo,Cold cilmate,,,seeded typo rule
+GK06-keywords,GK06,en,keywords,cold climate Himalaya,,,"draft, needs review"
+GK06-casual,GK06,en,casual,where is it cold in nepal,,,"draft, needs review"
+GK06-typo,GK06,ne,typo,ठन्डा हावापानि,,,seeded typo rule
+GK06-keywords,GK06,ne,keywords,चिसो हावापानी हिमाल,,,"draft, needs review"
+GK06-casual,GK06,ne,casual,नेपालमा कहाँ जाडो हुन्छ,,,"draft, needs review"
+GK07-typo,GK07,en,typo,Major rviers of Nepal,,,seeded typo rule
+GK07-keywords,GK07,en,keywords,main rivers Nepal,,,"draft, needs review"
+GK07-casual,GK07,en,casual,what are the main rivers in nepal,,,"draft, needs review"
+GK07-typo,GK07,ne,typo,नेपालका प्रमूख नदीहरू,,,seeded typo rule
+GK07-keywords,GK07,ne,keywords,नेपालका ठुला नदी,,,"draft, needs review"
+GK07-casual,GK07,ne,casual,नेपालका मुख्य नदी कुन कुन हुन्,,,"draft, needs review"
+GK08-typo,GK08,en,typo,Lkaes of Nepal,,,seeded typo rule
+GK08-keywords,GK08,en,keywords,lakes in Nepal,,,"draft, needs review"
+GK08-casual,GK08,en,casual,which lakes are in nepal,,,"draft, needs review"
+GK08-typo,GK08,ne,typo,नेपालका तालहरु,,,seeded typo rule
+GK08-keywords,GK08,ne,keywords,नेपालमा भएका ताल,,,"draft, needs review"
+GK08-casual,GK08,ne,casual,नेपालमा कुन कुन ताल छन्,,,"draft, needs review"
+GK09-typo,GK09,en,typo,Tyeps of soil in Nepal,,,seeded typo rule
+GK09-keywords,GK09,en,keywords,Nepal soil types,,,"draft, needs review"
+GK09-casual,GK09,en,casual,what kinds of soil does nepal have,,,"draft, needs review"
+GK09-typo,GK09,ne,typo,नेपालमा पाइने मटोका प्रकार,,,seeded typo rule
+GK09-keywords,GK09,ne,keywords,नेपाल माटोका किसिम,,,"draft, needs review"
+GK09-casual,GK09,ne,casual,नेपालमा कस्ता कस्ता माटो पाइन्छ,,,"draft, needs review"
+GK10-typo,GK10,en,typo,Alulvial soil,,,seeded typo rule
+GK10-keywords,GK10,en,keywords,alluvial soil Terai,,,"draft, needs review"
+GK10-casual,GK10,en,casual,what is alluvial soil,,,"draft, needs review"
+GK10-typo,GK10,ne,typo,पँगो माटो,,,seeded typo rule
+GK10-keywords,GK10,ne,keywords,पाँगो माटो तराई,,,"draft, needs review"
+GK10-casual,GK10,ne,casual,पाँगो माटो भनेको के हो,,,"draft, needs review"
+GT01-typo,GT01,en,typo,Into how many phsyical regions is Nepal divided?,,,seeded typo rule
+GT01-keywords,GT01,en,keywords,number of physical regions Nepal,,,"draft, needs review"
+GT01-casual,GT01,en,casual,how many regions does nepal have,,,"draft, needs review"
+GT01-typo,GT01,ne,typo,नेपाललाई कतिओटा प्राकृतीक स्वरूपमा विभाजन गरिएको छ?,,,seeded typo rule
+GT01-keywords,GT01,ne,keywords,नेपाल प्राकृतिक स्वरूप संख्या,,,"draft, needs review"
+GT01-casual,GT01,ne,casual,नेपाल कति भागमा बाँडिएको छ,,,"draft, needs review"
+GT02-typo,GT02,en,typo,What are the features of the climate of the Hmialayan region?,,,seeded typo rule
+GT02-keywords,GT02,en,keywords,Himalayan region climate features,,,"draft, needs review"
+GT02-casual,GT02,en,casual,what is the weather like in the himalayas,,,"draft, needs review"
+GT02-typo,GT02,ne,typo,हीमाली प्रदेशमा पाइने हावापानीका विशेषता के के हुन्?,,,seeded typo rule
+GT02-keywords,GT02,ne,keywords,हिमाली प्रदेश हावापानी विशेषता,,,"draft, needs review"
+GT02-casual,GT02,ne,casual,हिमालमा मौसम कस्तो हुन्छ,,,"draft, needs review"
+GT03-typo,GT03,en,typo,Why is the Terai called the graanry of Nepal?,,,seeded typo rule
+GT03-keywords,GT03,en,keywords,Terai granary of Nepal,,,"draft, needs review"
+GT03-casual,GT03,en,casual,why do they call terai the food store of nepal,,,"draft, needs review"
+GT03-typo,GT03,ne,typo,तराईलाई नेपालको अन्न भण्डार किन भनीन्छ?,,,seeded typo rule
+GT03-keywords,GT03,ne,keywords,तराई अन्न भण्डार,,,"draft, needs review"
+GT03-casual,GT03,ne,casual,तराईलाई अन्नको भण्डार किन भन्छन्,,,"draft, needs review"
+GT04-typo,GT04,en,typo,Which is the lnogest river in Nepal?,,,seeded typo rule
+GT04-keywords,GT04,en,keywords,longest river Nepal,,,"draft, needs review"
+GT04-casual,GT04,en,casual,whats the longest river in nepal,,,"draft, needs review"
+GT04-typo,GT04,ne,typo,नेपालको सबैभन्दा लामो नदि कुन हो?,,,seeded typo rule
+GT04-keywords,GT04,ne,keywords,नेपालको लामो नदी,,,"draft, needs review"
+GT04-casual,GT04,ne,casual,नेपालमा सबभन्दा लामो नदी कुन,,,"draft, needs review"
+GT05-typo,GT05,en,typo,Which is the biggset river in Nepal?,,,seeded typo rule
+GT05-keywords,GT05,en,keywords,biggest river Nepal,,,"draft, needs review"
+GT05-casual,GT05,en,casual,which river in nepal is the biggest one,,,"draft, needs review"
+GT05-typo,GT05,ne,typo,नेपालको सबैभन्दा ठुलो नदी कून हो?,,,seeded typo rule
+GT05-keywords,GT05,ne,keywords,नेपालको ठुलो नदी,,,"draft, needs review"
+GT05-casual,GT05,ne,casual,नेपालको सबभन्दा ठुलो खोला कुन,,,"draft, needs review"
+GT06-typo,GT06,en,typo,Which lake is at the hgihest place in the world?,,,seeded typo rule
+GT06-keywords,GT06,en,keywords,highest lake in the world,,,"draft, needs review"
+GT06-casual,GT06,en,casual,which lake is the highest up in the world,,,"draft, needs review"
+GT06-typo,GT06,ne,typo,वीश्वको सबैभन्दा अग्लो स्थानमा रहेको ताल कुन हो?,,,seeded typo rule
+GT06-keywords,GT06,ne,keywords,विश्वको अग्लो ताल,,,"draft, needs review"
+GT06-casual,GT06,ne,casual,संसारमा सबभन्दा माथि रहेको ताल कुन हो,,,"draft, needs review"
+GT07-typo,GT07,en,typo,Which is the depeest lake in Nepal?,,,seeded typo rule
+GT07-keywords,GT07,en,keywords,deepest lake Nepal,,,"draft, needs review"
+GT07-casual,GT07,en,casual,whats the deepest lake in nepal,,,"draft, needs review"
+GT07-typo,GT07,ne,typo,नेपालको सबैभन्दा गहीरो ताल कुन हो?,,,seeded typo rule
+GT07-keywords,GT07,ne,keywords,नेपालको गहिरो ताल,,,"draft, needs review"
+GT07-casual,GT07,ne,casual,नेपालमा सबभन्दा गहिरो ताल कुन,,,"draft, needs review"
+GT08-typo,GT08,en,typo,Where is lake-bed soil found and why is it best for farmnig?,,,seeded typo rule
+GT08-keywords,GT08,en,keywords,lake-bed soil farming,,,"draft, needs review"
+GT08-casual,GT08,en,casual,where is lake soil and why is it good for farming,,,"draft, needs review"
+GT08-typo,GT08,ne,typo,तलैया माटो कहाँ पाइन्छ र खेतीका लागि किन उत्तम मानीन्छ?,,,seeded typo rule
+GT08-keywords,GT08,ne,keywords,तलैया माटो खेती,,,"draft, needs review"
+GT08-casual,GT08,ne,casual,तलैया माटो कहाँ हुन्छ र खेतीलाई किन राम्रो,,,"draft, needs review"
+GT09-typo,GT09,en,typo,"Which region of Nepal has a mild, warm cliamte?",,,seeded typo rule
+GT09-keywords,GT09,en,keywords,warm climate region Nepal,,,"draft, needs review"
+GT09-casual,GT09,en,casual,where in nepal is the weather warm,,,"draft, needs review"
+GT09-typo,GT09,ne,typo,न्यानो हावापानी कून प्रदेशमा पाइन्छ?,,,seeded typo rule
+GT09-keywords,GT09,ne,keywords,न्यानो हावापानी प्रदेश,,,"draft, needs review"
+GT09-casual,GT09,ne,casual,नेपालमा कहाँ न्यानो मौसम हुन्छ,,,"draft, needs review"
+GT10-typo,GT10,en,typo,Write two uses each of rviers and lakes.,,,seeded typo rule
+GT10-keywords,GT10,en,keywords,uses of rivers and lakes,,,"draft, needs review"
+GT10-casual,GT10,en,casual,what are rivers and lakes used for,,,"draft, needs review"
+GT10-typo,GT10,ne,typo,नदि र तालका दुई दुईओटा उपयोगिता लेख्नुहोस्।,,,seeded typo rule
+GT10-keywords,GT10,ne,keywords,नदी ताल उपयोगिता,,,"draft, needs review"
+GT10-casual,GT10,ne,casual,नदी र ताल केका लागि काम लाग्छन्,,,"draft, needs review"
+GS01-typo,GS01,en,typo,Why is it cold all year in the mountians?,,,seeded typo rule
+GS01-keywords,GS01,en,keywords,mountains cold all year reason,,,"draft, needs review"
+GS01-casual,GS01,en,casual,why is it always cold up in the mountains,,,"draft, needs review"
+GS01-typo,GS01,ne,typo,हिमालमा किन वर्षैभरी जाडो हुन्छ?,,,seeded typo rule
+GS01-keywords,GS01,ne,keywords,हिमाल बाह्रै महिना जाडो कारण,,,"draft, needs review"
+GS01-casual,GS01,ne,casual,हिमालमा जहिले पनि किन चिसो हुन्छ,,,"draft, needs review"
+GS02-typo,GS02,en,typo,How hot does it get in the Terai in sumemr?,,,seeded typo rule
+GS02-keywords,GS02,en,keywords,Terai summer temperature,,,"draft, needs review"
+GS02-casual,GS02,en,casual,how hot is the terai in summer,,,"draft, needs review"
+GS02-typo,GS02,ne,typo,गर्मीमा तराईमा कती तातो हुन्छ?,,,seeded typo rule
+GS02-keywords,GS02,ne,keywords,तराई गर्मी तापक्रम,,,"draft, needs review"
+GS02-casual,GS02,ne,casual,गर्मीमा तराई कत्ति तातो हुन्छ,,,"draft, needs review"
+GS03-typo,GS03,en,typo,Why do friuts grow well in the hills?,,,seeded typo rule
+GS03-keywords,GS03,en,keywords,fruit farming hills,,,"draft, needs review"
+GS03-casual,GS03,en,casual,why is fruit good in the hills,,,"draft, needs review"
+GS03-typo,GS03,ne,typo,पहाडमा फलफूल कीन राम्रो फल्छ?,,,seeded typo rule
+GS03-keywords,GS03,ne,keywords,पहाड फलफूल खेती,,,"draft, needs review"
+GS03-casual,GS03,ne,casual,पहाडमा फलफूल राम्रो हुनुको कारण के,,,"draft, needs review"
+GS04-typo,GS04,en,typo,Why is it hard to live wehre it snows?,,,seeded typo rule
+GS04-keywords,GS04,en,keywords,life in snowy areas difficulties,,,"draft, needs review"
+GS04-casual,GS04,en,casual,why is living in snow places hard,,,"draft, needs review"
+GS04-typo,GS04,ne,typo,हीउँ पर्ने ठाउँमा बस्न किन गाह्रो हुन्छ?,,,seeded typo rule
+GS04-keywords,GS04,ne,keywords,हिउँ पर्ने ठाउँ जीवन कठिनाइ,,,"draft, needs review"
+GS04-casual,GS04,ne,casual,हिउँ पर्ने ठाउँमा बस्न गाह्रो किन,,,"draft, needs review"
+GS05-typo,GS05,en,typo,Why do so many poeple live in the Terai?,,,seeded typo rule
+GS05-keywords,GS05,en,keywords,Terai population reasons,,,"draft, needs review"
+GS05-casual,GS05,en,casual,why do lots of people live in terai,,,"draft, needs review"
+GS05-typo,GS05,ne,typo,धेरै मान्छे तराईमा कीन बस्छन्?,,,seeded typo rule
+GS05-keywords,GS05,ne,keywords,तराई धेरै जनसंख्या कारण,,,"draft, needs review"
+GS05-casual,GS05,ne,casual,तराईमा किन यत्ति धेरै मान्छे,,,"draft, needs review"
+GS06-typo,GS06,en,typo,Where do the big rievrs of Nepal come from?,,,seeded typo rule
+GS06-keywords,GS06,en,keywords,source of Nepal rivers,,,"draft, needs review"
+GS06-casual,GS06,en,casual,where do nepals big rivers start,,,"draft, needs review"
+GS06-typo,GS06,ne,typo,नेपालका ठुला नदिहरू कहाँबाट आउँछन्?,,,seeded typo rule
+GS06-keywords,GS06,ne,keywords,नेपालका नदीको मुहान,,,"draft, needs review"
+GS06-casual,GS06,ne,casual,नेपालका ठुला खोला कहाँबाट सुरु हुन्छन्,,,"draft, needs review"
+GS07-typo,GS07,en,typo,Can we make electircity from river water?,,,seeded typo rule
+GS07-keywords,GS07,en,keywords,hydroelectricity rivers Nepal,,,"draft, needs review"
+GS07-casual,GS07,en,casual,can river water make electricity,,,"draft, needs review"
+GS07-typo,GS07,ne,typo,नदीको पानीबाट बीजुली बनाउन सकिन्छ?,,,seeded typo rule
+GS07-keywords,GS07,ne,keywords,जलविद्युत नदी नेपाल,,,"draft, needs review"
+GS07-casual,GS07,ne,casual,खोलाको पानीले बिजुली बनाउन मिल्छ,,,"draft, needs review"
+GS08-typo,GS08,en,typo,What kind of soil is good for grwoing rice?,,,seeded typo rule
+GS08-keywords,GS08,en,keywords,best soil for rice,,,"draft, needs review"
+GS08-casual,GS08,en,casual,which soil is good for rice,,,"draft, needs review"
+GS08-typo,GS08,ne,typo,धान रोप्न कस्तो माटो राम्रो हून्छ?,,,seeded typo rule
+GS08-keywords,GS08,ne,keywords,धान खेतीका लागि माटो,,,"draft, needs review"
+GS08-casual,GS08,ne,casual,धानलाई कुन माटो राम्रो,,,"draft, needs review"
+GS09-typo,GS09,en,typo,Why is farming good in the Kathamndu Valley?,,,seeded typo rule
+GS09-keywords,GS09,en,keywords,Kathmandu Valley farming soil,,,"draft, needs review"
+GS09-casual,GS09,en,casual,why do crops grow well in kathmandu valley,,,"draft, needs review"
+GS09-typo,GS09,ne,typo,काठमाडौँ उपत्यकामा खेती कीन राम्रो हुन्छ?,,,seeded typo rule
+GS09-keywords,GS09,ne,keywords,काठमाडौँ उपत्यका खेती माटो,,,"draft, needs review"
+GS09-casual,GS09,ne,casual,काठमाडौँ उपत्यकामा बाली किन राम्रो फल्छ,,,"draft, needs review"
+GS10-typo,GS10,en,typo,Why do some rviers dry up in winter?,,,seeded typo rule
+GS10-keywords,GS10,en,keywords,rivers dry in winter reason,,,"draft, needs review"
+GS10-casual,GS10,en,casual,why do small rivers go dry in winter,,,"draft, needs review"
+GS10-typo,GS10,ne,typo,हिउँदमा केहि खोला किन सुक्छन्?,,,seeded typo rule
+GS10-keywords,GS10,ne,keywords,हिउँदमा खोला सुक्ने कारण,,,"draft, needs review"
+GS10-casual,GS10,ne,casual,जाडोमा साना खोला किन सुक्छन्,,,"draft, needs review"
