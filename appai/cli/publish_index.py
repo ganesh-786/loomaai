@@ -3,10 +3,13 @@
 What: for each kind (PDFs, videos) of one model, checks the source collection, then (only with --write) creates the
 same collection in the target, adds the payload indexes search needs, copies every point (same id, vector and payload,
 plus publish_run_id) and reads every point back. --undo RUN_ID removes what that run wrote.
-Why: the public demo (feat/p5-17-public-search-demo) searches Qdrant Cloud with the vectors built locally, so its
-results match the local search. A snapshot can't carry them: the local Qdrant is 1.12.6, the cloud 1.20.3, and a
-snapshot restores only on the same or the next minor version. Qdrant Cloud runs in strict mode, which refuses a filter
-or group_by on a field without a payload index, so the indexes are created before the points.
+Why: the public demos search Qdrant Cloud with the vectors built locally, so their results match the local search:
+e5-small (feat/p5-17-public-search-demo, Qdrant Cloud embeds the questions) and EmbeddingGemma 2 int8
+(feat/p5-20-demo-embeddinggemma, the app embeds them itself, so any ONNX model can be copied, never a torch one).
+Each model has its own collections, so copying one model never touches another's. A snapshot can't carry them: the
+local Qdrant is 1.12.6, the cloud 1.20.3, and a snapshot restores only on the same or the next minor version.
+Qdrant Cloud runs in strict mode, which refuses a filter or group_by on a field without a payload index, so the
+indexes are created before the points.
 How (from the repository root; the key is read from the environment, never from the command line):
     python -m appai.cli.publish_index --source-url http://127.0.0.1:46334               # dry run: reads the source
     ( source ~/.config/looma/secrets.env && python -m appai.cli.publish_index --source-url ... --write )
@@ -37,7 +40,7 @@ from qdrant_client.http.exceptions import ApiException
 
 from ..common.chunk_index import collection_name
 from ..common.chunk_sources import PDF, VIDEO
-from ..common.embedding_profiles import PROFILES, Profile
+from ..common.embedding_profiles import ONNX, PROFILES, Profile
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +61,13 @@ DEFAULT_KEY_ENV = "QDRANT_CLOUD_MANAGE_KEY"
 
 class PublishError(Exception):
     """A check failed; nothing more is written."""
+
+
+def searchable_in_a_demo(profile: Profile) -> bool:
+    """True when a public demo can embed questions for the model: Qdrant Cloud has it (cloud_model), or it is an ONNX
+    model the demo app runs itself with onnxruntime. A sentence-transformers model needs torch, which no demo app
+    installs (Streamlit Community Cloud gives about 1 GB: docs/experiments/2026-12-07-public-demo-hosting.md)."""
+    return bool(profile.cloud_model) or profile.runtime == ONNX
 
 
 @dataclass(frozen=True)
@@ -170,7 +180,7 @@ def publish(source: QdrantClient, target: QdrantClient, profile: Profile, kinds:
     Args:
         source: the Qdrant the collections are read from.
         target: the Qdrant they are copied to.
-        profile: the model; it must have a cloud model, or the copy could never be searched by the demo.
+        profile: the model; see searchable_in_a_demo(), or the copy could never be searched.
         kinds: PDF and/or VIDEO.
         run_id: stored in every copied point as publish_run_id.
         batch: points per request.
@@ -182,8 +192,9 @@ def publish(source: QdrantClient, target: QdrantClient, profile: Profile, kinds:
         PublishError: a check failed. Points already written carry run_id, so --undo removes them.
         ApiException: a Qdrant can't be reached or refuses a request.
     """
-    if not profile.cloud_model:
-        raise PublishError(f"{profile.name} has no cloud model: the demo couldn't embed questions for it")
+    if not searchable_in_a_demo(profile):
+        raise PublishError(f"{profile.name} has no cloud model and is not an ONNX model: no demo app could embed "
+                           "questions for it")
     reports = [check_source(source, profile, kind) for kind in kinds]
     problems = [problem for report in reports for problem in report.problems]
     if problems:
@@ -276,7 +287,8 @@ def parse_args(argv: list[str] | None, environ: Mapping[str, str]) -> argparse.N
                         help="the Qdrant to copy to (default: QDRANT_CLOUD_URL)")
     parser.add_argument("--key-env", default=DEFAULT_KEY_ENV,
                         help=f"environment variable holding the target's key (default: {DEFAULT_KEY_ENV})")
-    parser.add_argument("--profile", choices=sorted(name for name, profile in PROFILES.items() if profile.cloud_model),
+    parser.add_argument("--profile", choices=sorted(name for name, profile in PROFILES.items()
+                                                    if searchable_in_a_demo(profile)),
                         default="e5-small", help="the model whose collections are copied")
     parser.add_argument("--kinds", nargs="+", choices=(PDF, VIDEO), default=[PDF, VIDEO])
     parser.add_argument("--run-id", default=datetime.now(timezone.utc).strftime("publish-%Y%m%dT%H%M%SZ"),

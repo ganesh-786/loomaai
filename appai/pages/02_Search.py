@@ -24,10 +24,17 @@ question, so no model folder is needed and only models with a cloud model (e5-sm
 takes at most MAX_CLOUD_QUESTION_CHARS characters, and errors on the page don't show the cluster's address (the app's
 log has the details).
 
-How: a Streamlit page of the loomaai app (appai/main.py), served at /loomaai/Search; the public demo runs it alone
-from appai/web/streamlit_app.py.
+EmbeddingGemma 2 demo (feat/p5-20-demo-embeddinggemma, appai/web_gemma/streamlit_app.py): local mode against Qdrant
+Cloud, because Qdrant Cloud can't embed questions for that model. SEARCH_ALLOWED_PROFILES limits the models offered
+(that demo allows EmbeddingGemma 2 only, so it never names the live demo's e5-small collections in the same cluster);
+SEARCH_PUBLIC=1 gives a local-mode page the public caps of cloud mode (question length, no addresses in errors).
+
+How: a Streamlit page of the loomaai app (appai/main.py), served at /loomaai/Search; the public demos run it alone
+from appai/web/streamlit_app.py (e5-small) and appai/web_gemma/streamlit_app.py (EmbeddingGemma 2).
 Settings (environment): SEARCH_INFERENCE (local, the default, or cloud), SEARCH_MODELS_DIR (required in local mode),
-SEARCH_PROFILE, SEARCH_SHOW_CANDIDATES, QDRANT_URL, QDRANT_API_KEY (cloud mode: a read-only key), CONTENT_BASE_URL.
+SEARCH_PROFILE, SEARCH_SHOW_CANDIDATES, SEARCH_ALLOWED_PROFILES (comma-separated model names; unset: all),
+SEARCH_PUBLIC, QDRANT_URL, QDRANT_API_KEY (sent whenever it is set; public demos get a read-only key),
+CONTENT_BASE_URL.
 See docs/search-ui.md and docs/deploy-public-demo.md.
 Side effects: reads Qdrant and, in local mode, the model files; writes nothing.
 """
@@ -86,12 +93,14 @@ def qdrant(url: str, cloud: bool = False) -> QdrantClient:
     """One client, shared between users.
 
     In cloud mode it sends QDRANT_API_KEY (read here, so the key is never a cache argument) and lets Qdrant Cloud
-    embed the questions. Those arguments are passed only then: the local install's qdrant-client 1.12.1 doesn't know
-    cloud_inference (it came with the 1.15 line; the public demo pins 1.20.0 in appai/web/requirements.txt).
+    embed the questions. cloud_inference is passed only then: the local install's qdrant-client 1.12.1 doesn't know
+    it (it came with the 1.15 line; the public demos pin 1.20.0). In local mode the key is sent only when it is set:
+    the EmbeddingGemma 2 demo embeds questions itself but reads Qdrant Cloud, and a local Qdrant needs no key.
     """
+    key = os.getenv("QDRANT_API_KEY") or None
     if cloud:
-        return QdrantClient(url=url, api_key=os.getenv("QDRANT_API_KEY") or None, timeout=60, cloud_inference=True)
-    return QdrantClient(url=url, timeout=60)
+        return QdrantClient(url=url, api_key=key, timeout=60, cloud_inference=True)
+    return QdrantClient(url=url, timeout=60, **({"api_key": key} if key else {}))
 
 
 @st.cache_data(ttl=COUNT_TTL_S, show_spinner=False)
@@ -107,6 +116,21 @@ def item_counts(qdrant_url: str, profile_name: str, cloud: bool = False) -> dict
 def candidates_enabled() -> bool:
     """True when SEARCH_SHOW_CANDIDATES asks for the models under test. Unset or any other value means off."""
     return os.getenv("SEARCH_SHOW_CANDIDATES", "").strip().lower() in SWITCH_ON
+
+
+def allowed_profiles() -> list[str] | None:
+    """The models SEARCH_ALLOWED_PROFILES allows (comma-separated; spaces and empty entries ignored), or None for all.
+
+    ready_profiles() refuses an unknown name, so a typo is reported instead of leaving the page with no model.
+    """
+    names = [name.strip() for name in os.getenv("SEARCH_ALLOWED_PROFILES", "").split(",") if name.strip()]
+    return names or None
+
+
+def public_mode(cloud: bool) -> bool:
+    """True for a public deploy: cloud mode, or SEARCH_PUBLIC on. Its question box is capped and its errors show no
+    address (the app's log keeps the details for its owner)."""
+    return cloud or os.getenv("SEARCH_PUBLIC", "").strip().lower() in SWITCH_ON
 
 
 def is_candidate(profile_name: str) -> bool:
@@ -262,6 +286,7 @@ def search_page() -> None:
         st.error(f"{error}. See docs/deploy-public-demo.md.")
         return
     cloud = mode == CLOUD
+    public = public_mode(cloud)
     qdrant_url = os.getenv("QDRANT_URL") or "http://localhost:46333"
     models_dir = None if cloud else os.getenv("SEARCH_MODELS_DIR")
     if not cloud and not models_dir:
@@ -269,10 +294,14 @@ def search_page() -> None:
         return
     try:
         ready = [profile.name for profile in ready_profiles(qdrant(qdrant_url, cloud), models_dir, SECTIONS,
-                                                            include_candidates=candidates_enabled(), inference=mode)]
+                                                            include_candidates=candidates_enabled(), inference=mode,
+                                                            allowed=allowed_profiles())]
+    except ValueError as error:  # a bad allowlist, checked before Qdrant is asked: a setting, not an outage
+        st.error(f"SEARCH_ALLOWED_PROFILES is wrong: {error}. See docs/deploy-public-demo.md.")
+        return
     except Exception as error:  # Qdrant down or unreachable; any client error ends here
-        if cloud:  # the address stays in the app's log, for its owner; visitors don't need it
-            logger.error("can't reach Qdrant Cloud at %s: %s", qdrant_url, error)
+        if public:  # the address stays in the app's log, for its owner; visitors don't need it
+            logger.error("can't reach Qdrant at %s: %s", qdrant_url, error)
             st.error("Search is not working: the search index can't be reached right now. Try again in a minute.")
         else:
             st.error(f"Search is not working: can't reach Qdrant at {qdrant_url}: {error}")
@@ -281,6 +310,9 @@ def search_page() -> None:
         if cloud:
             st.error("No search model is ready: the index holds no e5-small collection yet. "
                      "See docs/deploy-public-demo.md.")
+        elif public:
+            st.error("No search model is ready: the index holds no collection of the allowed model yet, or its "
+                     "files are missing. See docs/deploy-public-demo.md.")
         else:
             st.error(f"No search model is ready. Each needs its files in {models_dir}/<model> and its chunks stored "
                      "in Qdrant. See docs/search-ui.md.")
@@ -293,21 +325,24 @@ def search_page() -> None:
     with settings_area:
         profile, min_score, max_items, show_scores = tester_settings(ready)
     with search_area:
-        search_column(profile, min_score, max_items, show_scores, models_dir, qdrant_url, cloud)
+        search_column(profile, min_score, max_items, show_scores, models_dir, qdrant_url, cloud, public)
 
 
 def search_column(profile: str, min_score: float, max_items: int, show_scores: bool, models_dir: str | None,
-                  qdrant_url: str, cloud: bool = False) -> None:
-    """Draws the coverage line, the question box, the examples, the type control and the results."""
+                  qdrant_url: str, cloud: bool = False, public: bool = False) -> None:
+    """Draws the coverage line, the question box, the examples, the type control and the results.
+
+    public (see public_mode()) caps the question box and keeps addresses out of the error messages."""
     try:
         covered = coverage(item_counts(qdrant_url, profile, cloud))
     except (ApiException, OSError) as error:  # the counts only describe the index; search can still work
         logger.warning("can't count the items of %s at %s: %s", profile, qdrant_url, error)
         covered = None
     st.caption(covered or "Can't count what is indexed right now.")
-    # Cloud mode counts characters, not tokens (no local tokenizer): see MAX_CLOUD_QUESTION_CHARS in retrieval.py.
+    # A public page counts characters (cloud mode has no local tokenizer): see MAX_CLOUD_QUESTION_CHARS in
+    # retrieval.py. It also bounds the work one visitor's question costs a public app that embeds it itself.
     question = st.text_input("What do you want to learn?", key="question",
-                             max_chars=MAX_CLOUD_QUESTION_CHARS if cloud else None,
+                             max_chars=MAX_CLOUD_QUESTION_CHARS if public else None,
                              placeholder="Ask in your own words, such as: why do children look like their parents?")
     # Buttons, not st.pills: Streamlit 1.41's AppTest can't drive a single-choice pills or segmented control.
     st.caption("Try an example from the English test set (the last one is off-topic on purpose: the search should "
@@ -335,7 +370,7 @@ def search_column(profile: str, min_score: float, max_items: int, show_scores: b
     except RetrievalError as error:
         st.error(f"This question can't be searched: {error}")
     except (ValueError, OSError, ImportError, ApiException) as error:
-        if cloud:  # client errors can name the cluster; the details go to the app's log only
+        if public:  # client errors can name the cluster; the details go to the app's log only
             logger.error("search failed for %s at %s: %s", profile, qdrant_url, error)
             st.error("Search is not working right now. Try again in a minute.")
         else:
