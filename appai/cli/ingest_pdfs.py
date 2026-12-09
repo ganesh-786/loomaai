@@ -17,7 +17,8 @@ How (build plane only; the Looma Box never runs it):
     read when its own lang is requested ("both" and a missing lang count as English, as before). Other items are
     reported as language_not_in_scope. Nepali pages are OCR'd scans with a footer garbled differently on each page,
     so they are cleaned with rules C2a/C2b of text_cleaning.py (the 10 neighbouring pages of the book help find the
-    footer); English pages are cleaned exactly as before.
+    footer); English pages are cleaned exactly as before. A text-layer page that is OCR scraps of a picture (rule C5)
+    keeps its record with empty text, so the chunker skips it; the report lists it under ocr_fragment_pages.
 Inputs: MONGO_URI (default mongodb://localhost:47017, as in the Makefile), MONGO_DB (looma), CONTENT_DIR or
     --content-dir (Looma's content layout), transcript run folders, TRANSCRIPTS_ALLOW_UNREVIEWED=1 or
     --allow-unreviewed, CODE_COMMIT (recorded in the report).
@@ -49,7 +50,7 @@ from ..common.activity import PageSourceError, extract_page_texts
 from ..common.activity_chapter import ChapterActivity
 from ..common.activity_pdf import PdfActivity
 from ..common.page_metadata import SCHEMA, build_page_record, printed_page_offset, resolve_printed_page
-from ..common.text_cleaning import clean_text_layer_pages, clean_transcript_text
+from ..common.text_cleaning import clean_text_layer_pages, clean_transcript_text, ocr_fragments
 from ..common.transcripts import load_transcript_runs
 
 logger = logging.getLogger(__name__)
@@ -225,6 +226,10 @@ def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed:
             page_cleaning = {"lines_removed": len(removed),
                              "hyphens_joined": sum(1 for h in hyphens if h["result"] == "joined"),
                              "hyphens_kept": sum(1 for h in hyphens if h["result"] == "kept_hyphen")}
+            fragments = ocr_fragments(text)
+            if fragments:  # C5: not embedded, but kept and reported, never dropped silently
+                text = ""
+                page_cleaning["ocr_fragments"] = fragments
         printed = resolve_printed_page(pdf_page, choice.page.printed_page if choice.page else None, offset_vote)
         records.append(build_page_record(
             run_id=run_id, item=item, base=base, lang=lang, relative_path=source.relative_path,
@@ -314,11 +319,15 @@ def run(args: argparse.Namespace, db) -> int:
         "grade_source": dict(Counter(r["grade_source"] for r in item_reports if r.get("grade_source"))),
         "review_status": dict(Counter(r["review_status"] for r in records)),
         "empty_pages": sum(1 for r in records if not r["text"]),
+        "ocr_fragment_pages": sum(1 for r in records if "ocr_fragments" in r["cleaning"]),
     }
     # A page whose text layer held only the footer (10S04 p93 is a concept-map image) keeps its record for
     # traceability; the list tells the next step (chunking) and a reviewer which pages need another source.
     empty_pages = [{"item_id": r["source"]["item_id"], "pdf_page": r["source"]["pdf_page"],
                     "text_method": r["text_method"]} for r in records if not r["text"]]
+    # Pages emptied by rule C5 (OCR scraps of a picture): they need another source, such as a re-OCR or a transcript.
+    fragment_pages = [{"item_id": r["source"]["item_id"], "pdf_page": r["source"]["pdf_page"],
+                       **r["cleaning"]["ocr_fragments"]} for r in records if "ocr_fragments" in r["cleaning"]]
     report = {
         "run_id": run_id, "schema": SCHEMA, "dry_run": not args.write,
         "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
@@ -330,6 +339,7 @@ def run(args: argparse.Namespace, db) -> int:
         "transcript_runs": transcripts.runs, "transcript_problems": transcripts.problems,
         "counts": counts, "records": len(records), "content_sha256": _content_sha256(records),
         "items": item_reports, "removed_lines": removed_lines, "hyphens": hyphens, "empty_pages": empty_pages,
+        "ocr_fragment_pages": fragment_pages,
         "duration_s": round(time.monotonic() - started, 2),
         "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
         "cost_note": "dev-machine numbers, not Box numbers",

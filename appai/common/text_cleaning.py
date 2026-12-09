@@ -29,6 +29,10 @@ Rules:
        C2a and C2b are off by default, so English output is unchanged.
     C3 "word-\\nword" is joined only if the joined word appears elsewhere in the item, else "word-word".
     C4 NBSP and other spaces to one space, lines stripped, at most one blank line in a row.
+    C5 OCR scraps: a cleaned page with 20+ non-empty lines, at least half of them 4 characters or shorter after
+       trimming, is OCR output of a picture, not text (ocr_fragments(); the caller empties it and reports it).
+       Fixed on 2026-12-08 before re-running: 20 such pages in the Grade 5 Social Studies Nepali book (page 80 of it:
+       591 lines, 98% scraps such as "ae", "छि"), none among its 507 English pages or Nepali 10S04 / 5SS07.03 pages.
     M1 [Figure N: caption] -> "Figure N caption"   M2 [Figure text: a; b] -> "a; b"
     M3 [Callouts: ...], [Screenshot text: ...] -> their words
     M4 [Table] rows [End table] -> rows with cells joined by "; ", empty cells dropped
@@ -59,6 +63,9 @@ MAX_EXTRA_WORDS = 2      # a line may hold the running line's words plus at most
 PAGE_NUMBER = re.compile(r"\W*\d{1,3}\W*")
 HYPHEN_BREAK = re.compile(r"([^\W\d_]+)-\n([^\W\d_]+)")
 WORD = re.compile(r"[^\W\d_]+")
+FRAGMENT_MIN_LINES = 20  # C5: a page needs this many non-empty lines before it can be judged scraps
+FRAGMENT_MAX_CHARS = 4   # C5: a line this short or shorter is a scrap ("ae", "छि", "4g")
+FRAGMENT_SHARE = 0.5     # C5: the share of scrap lines that makes the page scraps
 
 TABLE_BLOCK = re.compile(r"\[Table\][ \t]*\n(.*?)\n?[ \t]*\[End table\]", re.S)
 CONCEPT_MAP_BLOCK = re.compile(r"\[Concept map\][ \t]*\n?(.*?)\n?[ \t]*\[End concept map\]", re.S)
@@ -84,6 +91,23 @@ def tidy_whitespace(text: str) -> str:
     while kept and not kept[-1]:
         kept.pop()
     return "\n".join(kept)
+
+
+def ocr_fragments(text: str) -> dict | None:
+    """C5: whether a cleaned page is OCR scraps of a picture rather than text.
+
+    Args:
+        text: one page after cleaning.
+
+    Returns:
+        {"lines": non-empty lines, "short_lines": lines of FRAGMENT_MAX_CHARS characters or fewer} when the page has
+        at least FRAGMENT_MIN_LINES non-empty lines and at least FRAGMENT_SHARE of them are short; otherwise None.
+    """
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    if len(lines) < FRAGMENT_MIN_LINES:
+        return None
+    short = sum(1 for line in lines if len(line) <= FRAGMENT_MAX_CHARS)
+    return {"lines": len(lines), "short_lines": short} if short >= FRAGMENT_SHARE * len(lines) else None
 
 
 def _letter_words(line: str) -> list[str]:
