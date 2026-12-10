@@ -69,10 +69,9 @@ def apply_settings(secrets: Mapping[str, object], environ: MutableMapping[str, s
     Returns:
         The required settings still missing or empty, in REQUIRED order; [] when the page can run.
     """
+    # No SEARCH_SHOW_CANDIDATES: the model has a measured cutoff (min_score 0.72 since 2026-12-10,
+    # docs/experiments/2026-12-10-gemma-min-score.md), so the page offers it as a normal model starting at 0.72.
     environ.update(SEARCH_INFERENCE="local", SEARCH_PROFILE=MODEL, SEARCH_ALLOWED_PROFILES=MODEL, SEARCH_PUBLIC="1",
-                   # No cutoff has been measured for this model yet (min_score None), so the page offers it as a
-                   # "(candidate)" with its score box at 0.00 and a note; without this it would offer nothing.
-                   SEARCH_SHOW_CANDIDATES="1",
                    SEARCH_MODELS_DIR=(environ.get("SEARCH_MODELS_DIR") or "").strip() or DEFAULT_MODELS_DIR)
     for name in REQUIRED + OPTIONAL:
         value = (environ.get(name) or "").strip() or str(secrets.get(name) or "").strip()

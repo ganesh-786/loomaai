@@ -5,6 +5,9 @@ index holds Grade 10 only (decided with the user, 2026-12-03); each card still s
 results form one list ranked by score across videos and PDFs. Each card shows its rank, grade, subject, chapter,
 page and the passage that matched, with a button that opens the PDF at that page or plays the video. A line under
 the title says how much the search covers; no result gives an explanation instead of an empty page.
+A question with no letter in any script ("2+2", "१२३", "???", an emoji) is not searched: the page asks for words.
+Embedding models score such strings as high as real questions (EmbeddingGemma 2: 0.74-0.82), so no minimum score can
+hide them (docs/experiments/2026-12-10-gemma-min-score.md).
 The model, minimum score, max results and scores sit in a collapsed "Settings for testers" panel in a narrow
 column on the right of the search (below it on a phone).
 The page opens on e5-small (SEARCH_PROFILE overrides it). The question is embedded with the chosen model and
@@ -237,6 +240,15 @@ def show_card(card: Card, rank: int, show_score: bool, key: str) -> None:
                 st.link_button("Open", card.url, type="primary", use_container_width=True)
 
 
+def has_words(question: str) -> bool:
+    """Whether the question has at least one letter, in any script (Latin, Devanagari, ...).
+
+    Digits (also Devanagari ones), operators, punctuation such as the danda, and emoji are not letters, so "2+2",
+    "१२३४५", "।।" and "😀" have no words. A Devanagari consonant is a letter, so any Nepali word passes.
+    """
+    return any(character.isalpha() for character in question)
+
+
 def find(retriever: Retriever, question: str, min_score: float, max_items: int) -> list[ItemResult] | None:
     """Returns the results, or None when nothing of this kind is stored yet."""
     try:
@@ -264,7 +276,10 @@ def tester_settings(ready: list[str]) -> tuple[str, float, int, bool]:
                        f"starts at {CANDIDATE_MIN_SCORE:.2f} and every result is shown. Its scores can't be compared "
                        "with another model's. See docs/comparisons/embedding-models.md.")
         min_score = st.number_input(f"Minimum score ({profile})", 0.0, 1.0, default, 0.01, format="%.2f",
-                                    key=f"min_score-{profile}", help="Results below this score are hidden.")
+                                    key=f"min_score-{profile}",
+                                    help="Results below this score are hidden. No score hides every off-topic "
+                                         "question: short chit-chat often scores like a real one. Measured rates: "
+                                         "docs/experiments/.")
         if min_score != default and st.button(f"Reset to {default:.2f}"):
             del st.session_state[f"min_score-{profile}"]
             st.rerun()
@@ -351,6 +366,11 @@ def search_column(profile: str, min_score: float, max_items: int, show_scores: b
         column.button(example, key=f"example-{index}", on_click=use_example, args=(example,))
     kind_choice = st.radio("Show", list(KIND_CHOICES), horizontal=True, key="kind")
     if not question.strip():
+        return
+    if not has_words(question):
+        # Checked before any model or Qdrant call: the result would be noise (the near-empty page-number chunks
+        # rank first) with a score above most real answers, and on a public app it costs an embedding for nothing.
+        st.info("Type your question in words, such as: why do children look like their parents?")
         return
 
     kinds = KIND_CHOICES[kind_choice]
