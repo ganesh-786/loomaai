@@ -33,7 +33,7 @@ from importlib.metadata import PackageNotFoundError, version
 import numpy as np
 
 from ..common.chunk_embeddings import (CHUNKS_FILE, MANIFEST_FILE, VECTORS_FILE, VECTORS_SCHEMA, EmbeddingError,
-                                       check_vectors, load_embeddings, read_chunks, read_vectors)
+                                       check_vectors, embedding_text, load_embeddings, read_chunks, read_vectors)
 from ..common.embedding_profiles import PROFILES, sha256_file
 from .chunk import RUN_ID
 
@@ -102,7 +102,7 @@ def run(args: argparse.Namespace) -> int:
     chunks_sha256 = sha256_file(chunks_file)  # before reading, so a later change shows when the copy is read back
     chunks = read_chunks(args.chunks, profile, os.path.join(args.model_dir, "tokenizer.json"))
     started = time.monotonic()
-    vectors = check_vectors(model.embed_documents([chunk["text"] for chunk in chunks]), len(chunks), profile)
+    vectors = check_vectors(model.embed_documents([embedding_text(chunk) for chunk in chunks]), len(chunks), profile)
     seconds = round(time.monotonic() - started, 1)
 
     if args.write:
