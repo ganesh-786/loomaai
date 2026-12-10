@@ -13,7 +13,8 @@ import hashlib
 import os
 from dataclasses import dataclass
 
-ONNX, SENTENCE_TRANSFORMERS = "onnx", "sentence-transformers"
+# STATIC: a model2vec static model (potion): one int8 row per token id, averaged. No transformer, so no onnxruntime.
+ONNX, SENTENCE_TRANSFORMERS, STATIC = "onnx", "sentence-transformers", "model2vec"
 # How an ONNX model's token vectors become one vector: the mean of all tokens, the first token (CLS), or the model's
 # own pooled output "sentence_embedding" (SENTENCE: models whose ONNX graph already pools, such as harrier's last-token
 # pooling). It must be the pooling the model was trained with (its 1_Pooling/config.json); a wrong one raises no
@@ -39,8 +40,9 @@ class Profile:
     # Lowest cosine score search keeps. Scores of different models can't be compared, so each model has its own,
     # measured on its own results (docs/retrieval.md). None: not measured yet, so search doesn't offer the model.
     min_score: float | None = None
-    pooling: str = MEAN  # ONNX models only; sentence-transformers models read their own pooling config
-    model_file: str = "model.fp32.onnx"  # ONNX models only: the graph to open, relative to the model folder
+    pooling: str = MEAN  # ONNX and static models; sentence-transformers models read their own pooling config
+    # ONNX: the graph to open; static: the safetensors matrix. Relative to the model folder.
+    model_file: str = "model.fp32.onnx"
 
     def __post_init__(self):
         if self.pooling not in (MEAN, CLS, SENTENCE):
@@ -126,6 +128,55 @@ PROFILES = {profile.name: profile for profile in (
                "onnx/model_quantized.onnx_data": "278a7ff1248c3618e4bd11a607fc54f7bdc7778854230f3956d3f86bd9db4f3b",
                "tokenizer.json": "4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4"},
         packages=("onnxruntime",)),
+    # Round two, experiment 2026-12-10 §1: int8 models small enough for the Box. e5-small and MiniLM int8 are dynamic
+    # int8 quantizations of the fp32 files above, made locally on 2026-12-03 (no Hub file to check them against), so
+    # they share that model's tokenizer and revision. <models>/<name> holds hard links to <models>/e5-small/int8/... and
+    # its tokenizer.json (and the same for MiniLM), so the paths below work from either folder.
+    Profile(
+        name="e5-small-int8", repo="intfloat/multilingual-e5-small", revision="614241f622f53c4eeff9890bdc4f31cfecc418b3",
+        license="mit", runtime=ONNX, dims=384, max_tokens=512, passage_prefix="passage: ", query_prefix="query: ",
+        model_file="int8/model.int8.onnx",
+        files={"int8/model.int8.onnx": "8da4c9ba0ad59f58e8566839425d7fd6339d31414d0ce5cba2d7d0afb75dd8b6",
+               "tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"},
+        packages=("onnxruntime",)),
+    Profile(
+        name="minilm-l12-int8", repo="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        revision="e8f8c211226b894fcb81acc59f3b34ba3efd5f42", license="apache-2.0", runtime=ONNX, dims=384,
+        max_tokens=128, passage_prefix="", query_prefix="", model_file="int8/model.int8.onnx",
+        files={"int8/model.int8.onnx": "ca4bc1b2ade991d771f2abd59bcafd4164f907ccfa18d7437cb5900737800f82",
+               "tokenizer.json": "2c3387be76557bd40970cec13153b3bbf80407865484b209e655e5e4729076b8"},
+        packages=("onnxruntime",)),
+    # The files below match the Hub's sha256 at the pinned revision (checked 2026-12-10). granite: CLS pooling
+    # (1_Pooling/config.json), empty prompts (config_sentence_transformers.json); its file is an AVX2 quantization, so
+    # the ARM gate decides whether it runs on the Box.
+    Profile(
+        name="granite-97m-r2-int8", repo="ibm-granite/granite-embedding-97m-multilingual-r2",
+        revision="d0638e6c9b1f30388df3fd3187951b547c422883", license="apache-2.0", runtime=ONNX, dims=384,
+        max_tokens=32768, passage_prefix="", query_prefix="", pooling=CLS, model_file="onnx/model_quint8_avx2.onnx",
+        files={"onnx/model_quint8_avx2.onnx": "a6022dd8220ea6f6595562a1328ee216f4a94faa55362f2f4747c80f1e78772e",
+               "tokenizer.json": "4f2842d568e2724370aec203652a42ac783c7937f8347a1a2cc7506d71f1582f"},
+        packages=("onnxruntime",)),
+    # Horizon: the graph already holds mean pooling and the 2_Dense head (384 -> 1024) and outputs "sentence_embedding"
+    # [batch, 1024] (graph outputs read 2026-12-10). No prompts (config_sentence_transformers.json); 512-token limit
+    # (sentence_bert_config.json).
+    Profile(
+        name="horizon-mml-small-int8", repo="Horizon-Labs/multilingual-embedding-small",
+        revision="4537dda17aa65ff07d6af46f83ceb327ff329dd4", license="apache-2.0", runtime=ONNX, dims=1024,
+        max_tokens=512, passage_prefix="", query_prefix="", pooling=SENTENCE, model_file="onnx/model_quantized.onnx",
+        files={"onnx/model_quantized.onnx": "67a50ea91c7dc8a1c54e73df94e1ab934b8918edb24d2da316f7ec3bdb23fae2",
+               "tokenizer.json": "0a5069feab370ece9f452dcda41c0ba2c216eebf6cb49b06893698f53cdc2b0b"},
+        packages=("onnxruntime",)),
+    # potion: a static model2vec model. tokenizer.json matches the Hub at the pinned revision; model.safetensors does
+    # NOT: it is an int8 copy (500,353 x 256) of the Hub's fp32 file, made before 2026-12-08 by an unrecorded step, so
+    # its provenance is unverified. Its output is checked against model2vec 0.12.1 instead (experiment 2026-12-10).
+    # 512 tokens is model2vec's default max_length; over it, text is refused here rather than cut.
+    Profile(
+        name="potion-ml-128m-int8", repo="minishlab/potion-multilingual-128M",
+        revision="73908c3438cf03b6a01bcb9611d62b23d0726f08", license="mit", runtime=STATIC, dims=256, max_tokens=512,
+        passage_prefix="", query_prefix="", model_file="model.safetensors",
+        files={"model.safetensors": "58dd57ff68b5aaab302899dacf9cf3b8ef2f2197cc27434b41ea4e1fb55837aa",
+               "tokenizer.json": "19f1909063da3cfe3bd83a782381f040dccea475f4816de11116444a73e1b6a1"},
+        packages=("numpy",)),
 )}
 
 
