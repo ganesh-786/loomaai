@@ -32,17 +32,24 @@ logger = logging.getLogger(__name__)
 # Which column of the item-topic file grades the questions of each expected chapter. A new chapter in the golden
 # set needs its own column here and in the CSV; a question whose chapter has none is refused, never graded 0.
 TOPIC_COLUMNS = {"10S04": "heredity_10S04", "5SS07.03": "nature_5SS07_03"}
-REQUIRED = ("item_id", "review", "reviewer", "review_note", *TOPIC_COLUMNS.values())
+REQUIRED = ("item_id", "langs", "review", "reviewer", "review_note", *TOPIC_COLUMNS.values())
+# Golden-set language codes -> chunk language codes (the golden set says "ne", chunks and Looma say "np").
+CHUNK_LANG = {"en": "en", "ne": "np"}
+# An item with no text in the question's language helps less: a Nepali student can partly use an English video, a
+# Nepali one serves better. Such an item stays relevant but counts at most as "related" (the user's decision,
+# 2026-12-10). Bilingual items, such as a textbook chapter holding both editions, keep their grade.
+OTHER_LANGUAGE_MAX_GRADE = 1
 REVIEWED = ("ok", "changed")  # "ok": the draft grade stands; "changed": the reviewer edited a grade
 DRAFT_REVIEWER = "draft-claude-unreviewed"  # marks every label of a run made with --allow-draft
 
 
 @dataclass(frozen=True)
 class ItemTopics:
-    """One corpus item: its grade (0, 1 or 2) for each topic column, and who reviewed it."""
+    """One corpus item: its grade (0, 1 or 2) for each topic column, its chunk languages, and who reviewed it."""
 
     item_id: str
     grades: dict[str, int]
+    langs: frozenset[str]
     reviewer: str
 
 
@@ -74,6 +81,10 @@ def read_item_topics(path: str, allow_draft: bool) -> list[ItemTopics]:
             if item_id in seen:
                 raise ValueError(f"{where}: item {item_id} is there twice")
             seen.add(item_id)
+            langs = frozenset(row["langs"].split())
+            if not langs or not langs <= set(CHUNK_LANG.values()):
+                raise ValueError(f"{where}: langs {row['langs']!r} must be one or more of "
+                                 f"{', '.join(sorted(CHUNK_LANG.values()))}")
             grades = {}
             for column in TOPIC_COLUMNS.values():
                 value = row[column].strip()
@@ -89,7 +100,7 @@ def read_item_topics(path: str, allow_draft: bool) -> list[ItemTopics]:
                 reviewer = DRAFT_REVIEWER
             elif not reviewer:
                 raise ValueError(f"{where}: reviewed rows need the reviewer's name")
-            items.append(ItemTopics(item_id, grades, reviewer))
+            items.append(ItemTopics(item_id, grades, langs, reviewer))
     if not items:
         raise ValueError(f"{path}: no items")
     return items
@@ -99,7 +110,8 @@ def build_labels(queries: list[Query], items: list[ItemTopics]) -> list[dict]:
     """Labels every question against every item, in golden-set order.
 
     An answerable question takes each item's grade from the topic column of its expected chapter. An off-topic
-    question is "no_relevant_source" with every item graded 0, so no result of either kind is left unjudged.
+    question is "no_relevant_source" with every item graded 0, so no result of either kind is left unjudged. An item
+    with no text in the question's language is capped at OTHER_LANGUAGE_MAX_GRADE.
 
     Args:
         queries: the golden set (load_golden()).
@@ -125,7 +137,11 @@ def build_labels(queries: list[Query], items: list[ItemTopics]) -> list[dict]:
             if column is None:
                 raise ValueError(f"{query.id} {query.lang} expects {query.expect_ch}, which has no topic column "
                                  f"(known: {', '.join(TOPIC_COLUMNS)})")
-            grade_of = {item.item_id: item.grades[column] for item in items}
+            language = CHUNK_LANG.get(query.lang)
+            if language is None:
+                raise ValueError(f"{query.id} {query.lang}: language must be one of {', '.join(CHUNK_LANG)}")
+            grade_of = {item.item_id: item.grades[column] if language in item.langs
+                        else min(item.grades[column], OTHER_LANGUAGE_MAX_GRADE) for item in items}
             if not any(grade >= 1 for grade in grade_of.values()):
                 raise ValueError(f"{query.id} {query.lang} expects {query.expect_ch} ({column}), but no item graded "
                                  "1 or 2")
