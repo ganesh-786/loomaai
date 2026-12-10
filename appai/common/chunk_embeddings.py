@@ -1,7 +1,8 @@
 """Check chunks, embed them through LangChain's Embeddings interface, and check the vectors.
 
-What: read_chunks() validates a chunking run, load_embeddings() returns the pinned model as a LangChain Embeddings,
-check_vectors() validates its output, read_vectors() reads a finished run back.
+What: read_chunks() validates a chunking run, embedding_text() gives the text to embed for a chunk (its context header,
+if any, then its text), load_embeddings() returns the pinned model as a LangChain Embeddings, check_vectors() validates
+its output, read_vectors() reads a finished run back.
 Why: a wrong model, a wrong prefix, blank text or text over the token limit still gives a valid-looking vector, so each
 is checked here and stops the run.
 How: imported by appai/cli/embed_chunks.py. Search must use the same load_embeddings() for its queries.
@@ -81,6 +82,22 @@ def _check_chunk(chunk: dict, where: str, profile: Profile, counter: TokenCounte
     tokens = counter.full(text)
     _require(tokens == chunk["n_tokens"], where, f"n_tokens is {chunk['n_tokens']}, the tokenizer counts {tokens}")
     _require(tokens <= profile.max_tokens, where, f"{tokens} tokens, over the limit {profile.max_tokens}")
+    if "context" in chunk:
+        context = chunk["context"]
+        _require(isinstance(context, str) and bool(context.strip()), where, "blank context")
+        with_context = counter.full(embedding_text(chunk))
+        _require(with_context <= profile.max_tokens, where,
+                 f"{with_context} tokens with its context, over the limit {profile.max_tokens}")
+
+
+def embedding_text(chunk: dict) -> str:
+    """The text the model embeds for a chunk: its contextual-retrieval header, if any, then the chunk text.
+
+    The header comes from appai/cli/contextualize_chunks.py (experiment 2026-12-10, CR-meta). The chunk's own text and
+    its hash never change, so search still shows the same passage.
+    """
+    context = chunk.get("context")
+    return f"{context}\n{chunk['text']}" if context else chunk["text"]
 
 
 def read_chunks(run_dir: str, profile: Profile, tokenizer_file: str) -> list[dict]:
