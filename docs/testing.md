@@ -2,8 +2,7 @@
 
 For developers changing loomaai: how to run the tests and the golden-set evaluation, and the latest results.
 
-Last verified: 2026-12-08: tests run on `11cb3f30` plus the changes of branch `test/p5-18-retrieval-metrics` (see
-"Latest results")
+Last verified: 2026-12-21: tests run on `feat/p5-22-search-eval-consolidated` (see "Latest results")
 
 ## Unit tests
 The tests use Python's `unittest` (no extra package) and need no MongoDB, Qdrant or network. They live in `tests/`,
@@ -58,11 +57,15 @@ the app image. They need Docker with arm64 emulation, the images and the model f
 INTEGRATION=1 BOX_FIT_MODELS_DIR=<models folder> python3 -m unittest -v tests.integration.test_box_fit_controls
 ```
 
+The earlier F1-F13 pipeline in `pipeline/` has its own pytest suite and guide: [pipeline/testing.md](pipeline/testing.md).
+
 ## Latest results
 In rows before 2026-12-07, "Passed" is unittest's "Ran" count, which includes skipped tests.
 
 | Date | Commit | Command | Passed | Failed | Skipped | Notes |
 |---|---|---|---|---|---|---|
+| 2026-12-21 | `27709f15` (`feat/p5-22-search-eval-consolidated`: p5-17 to p5-21 in one branch, the `--items` Heredity change, the test suite in Git) | `python -m unittest discover -s tests -t .` (image command above, `--network none`, repo read-only) | 769 (ran 815) | 0 | 46 | 12 new: the `--items` tests in `tests/cli/test_publish_index.py` (`ItemsTest` 5, `LoadItemsTest` 4, command line 3). The 2026-12-10 failure is fixed: EmbeddingGemma 2 left the no-cutoff list in `test_chunk_embeddings.py`; its 0.72 is asserted in `tests/pages/test_search_page.py`. The `--items` tests were written before this run on the p5-17 worktree, not re-checked against a broken copy |
+| 2026-12-21 | `94e8b41c` (earlier F1-F13 pipeline, `pipeline/`) | `docker run --rm --network none -v "$PWD":/work:ro -w /work/pipeline --entrypoint python looma-pipeline:dev -m pytest -p no:cacheprovider -q` | 385 | 0 | 6 | imports checked to come from the mounted files, not the image's copy. Skips: 3 model not prepared (`make pipeline-model`), 3 looma-db not reachable (no network). Image built 2026-11-02 |
 | 2026-12-10 | `fa2f3115` + uncommitted changes: word check and EmbeddingGemma 2 cutoff 0.72 (`feat/p5-21-retrieval-eval`) | `python -m unittest discover -s tests -t .` (image command above, `--network none`, repo read-only) | 756 (ran 803) | 1 | 46 | **1 failure, known cause:** `tests/common/test_chunk_embeddings.py` `test_candidates_have_no_cutoff_so_search_does_not_offer_them` still lists EmbeddingGemma 2 as a model without a cutoff; it now has 0.72 on purpose. Fix (drop it from that list) awaits approval. 5 new tests (`test_search_page.py` 4, `test_streamlit_app_gemma.py` 1) and 2 updated for the measured model; before the code, 13 checks failed. Integration: `test_search_page_eval` with `SEARCH_IT_MODELS=embeddinggemma-2-int8` passed (772 MiB, not Box numbers). Results: [experiment record](experiments/2026-12-10-gemma-min-score.md) |
 | 2026-12-08 | `11cb3f30` + uncommitted changes: HitRate, Precision, Recall and F1 at 5 and 10 with 95% intervals (`test/p5-18-retrieval-metrics`) | `python -m unittest discover -s tests -t .` (image command above, `--network none`, repo mounted read-only) | 449 | 0 | 37 | baseline on `11cb3f30` before the change: 434 / 0 / 37 (the 3 box-fit test files left out: their code is not on this branch). 15 new tests (`test_rank_metrics.py` 12, `test_eval_golden.py` 3) and 4 new checks in the whole-run test. Before the code, the 2 modules gave 52 run, 16 errors: `precision_at_k`, `f1_at_k`, `mean_ci` missing; `hitrate@5` / `precision@5` keys and the new table missing. No labelled run: labels not graded yet |
 | 2026-12-07 | `11cb3f30` + uncommitted changes: public demo, cloud mode (`feat/p5-17-public-search-demo`) | `tests.integration.test_cloud_search` against Qdrant Cloud with the read-only key, qdrant-client 1.20.0 | 4 | 0 | 0 | after `publish_index --write` (run `publish-2026-12-07-e5-small-1`, 1,339 points read back the same). Q0 10S04 first; Q1 76 of 76 rankings identical; Q3 p95 0.753 s; Q4 write refused. Q2 (176 MiB) and Q5 (16/16 links): [experiment record](experiments/2026-12-07-public-demo-hosting.md) |
