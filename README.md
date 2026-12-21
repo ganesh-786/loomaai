@@ -1,5 +1,26 @@
 # Looma AI
 
+## Earlier build pipeline (F1-F13), kept for reference
+
+Last verified: 2026-11-01 at `98f8a807` for this section; its tests were re-run on 2026-12-21 (see
+[docs/testing.md](docs/testing.md)). The prototype sections below are from upstream `de3b4b9` and were not re-run.
+
+`pipeline/` turns Looma's MongoDB data into a signed index bundle for search by meaning. It only reads MongoDB and
+writes under `data/`. It runs in its own Docker image and is separate from `appai/`. It was replaced by the `appai/`
+chunk, embed and index path, and is kept for its tested parts (Preeti conversion, transcript markers, bundle checks).
+
+```bash
+make pipeline-image
+make pipeline-model             # downloads the pinned embedder once (network)
+make pipeline-test
+make pipeline-e2e SCOPE=pilot   # builds twice, verifies, tampers copies, decides gates G1-G10
+make pipeline-clean             # lists old bundles and runs that can go; APPLY=1 deletes them
+```
+
+Start with [docs/pipeline/architecture.md](docs/pipeline/architecture.md). Setup and every make target:
+[docs/pipeline/install-and-run.md](docs/pipeline/install-and-run.md). Settings:
+[docs/pipeline/configuration.md](docs/pipeline/configuration.md). Its tests: [docs/pipeline/testing.md](docs/pipeline/testing.md).
+
 ## Setup
 
 1. The Docker containers for Looma-II named "loomaweb" and "loomadb" must be running when using "loomaai". Clone [Looma-II](https://github.com/looma/Looma-II) and follow the setup instructions in README for Looma-II repository

@@ -1,0 +1,302 @@
+"""End-to-end tests for appai/cli/ingest_pdfs.py with synthetic PDFs and a fake read-only Looma database.
+
+Checks plumbing, cleaning and metadata together, the review gate, dry-run, atomic output, determinism and
+fault injection (missing file, path outside the content folder, damaged PDF, unknown chapter, bad config).
+Run: python -m unittest discover -s tests -t .   (offline; the fake database raises on any write)
+"""
+
+import hashlib
+import json
+import os
+import unittest
+from unittest import mock
+
+from bson import ObjectId
+
+from appai.cli import ingest_pdfs
+from tests.support import FakeDb, WriteAttempted, make_pdf, temp_dir, write_file, write_transcript_run
+
+FOOTER = "Science and Technology, Grade 10"
+TEXTBOOK = {"prefix": "10S", "fp": "textbooks/Class10/Science/", "fn": "Science_10_0016.pdf",
+            "nfn": "Science_10_Nepali_0020.pdf"}
+CHAPTER_ROW = {"_id": "10S04", "pn": 4, "len": 3, "npn": 4, "nlen": 3, "dn": "Heredity"}
+CHAPTER_ITEM = {"_id": ObjectId("66cfa53deffa289e1ea97541"), "ft": "chapter", "ID": "10S04", "dn": "Heredity",
+                "ndn": "वंशानुक्रम", "key1": "Science", "key2": "Biology", "lang": "en"}
+GUIDE = {"_id": ObjectId("5dd481b75c9304f25c311abd"), "ft": "pdf", "fp": "../content/PhET/", "fn": "guide.pdf",
+         "dn": "Gene Expression Guide", "cl_lo": 9, "cl_hi": 10, "lang": "en", "ch_id": ["10S04", "8S03"]}
+MISSING_WORKSHEET = {"_id": ObjectId("000000000000000000000001"), "ft": "worksheet", "fp": "../content/worksheets/",
+                     "fn": "missing.pdf", "dn": "Missing", "lang": "en", "ch_id": ["10S04"]}
+NEPALI_PDF = {"_id": ObjectId("000000000000000000000002"), "ft": "pdf", "fp": "../content/PhET/", "fn": "np.pdf",
+              "dn": "Nepali guide", "lang": "np", "ch_id": "10S04"}
+
+
+HEADINGS = ["Living things", "Cell division", "Heredity", "Mendel crossed peas", "Sex determination", "Genetics"]
+BODIES = ["Plants grow", "Mitosis copies cells", "Offspring resemble parents", "Traits appear in ratios",
+          "Gametes carry chromosomes", "Genes code proteins"]
+
+
+def textbook_pdf() -> bytes:
+    """6 pages; the chapter is PDF pages 4-6, printed page = PDF page - 2, with an OCR-style footer.
+
+    (Pages 4-6 because a printed number below half its PDF page doesn't vote: page_metadata.MIN_PRINTED_SHARE.)
+    """
+    return make_pdf([[HEADINGS[n], f"{BODIES[n]}; humans have 46 (2×23) chromosomes.", f"{FOOTER} {n - 1}"]
+                     for n in range(6)])
+
+
+def guide_pdf() -> bytes:
+    lines = ["Gene expression starts here.", "Transcription factors bind.", "Proteins are made."]
+    return make_pdf([[line, "Rouinfar & Dalton, December 2017"] for line in lines])
+
+
+class IngestCliTest(unittest.TestCase):
+    def setUp(self):
+        self.content = temp_dir(self)
+        self.out = temp_dir(self)
+        self.textbook_bytes = textbook_pdf()
+        write_file(self.content, "textbooks/Class10/Science/Science_10_0016.pdf", self.textbook_bytes)
+        self.guide_bytes = guide_pdf()
+        write_file(self.content, "PhET/guide.pdf", self.guide_bytes)
+        self.db = FakeDb(activities=[CHAPTER_ITEM, GUIDE, MISSING_WORKSHEET, NEPALI_PDF],
+                         chapters=[CHAPTER_ROW], textbooks=[TEXTBOOK])
+
+    def run_cli(self, *extra: str, db: FakeDb | None = None, run_id: str = "pdfingest-test") -> int:
+        argv = ["--content-dir", self.content, "--out", self.out, "--run-id", run_id, *extra]
+        return ingest_pdfs.run(ingest_pdfs.parse_args(argv), db or self.db)
+
+    def read_run(self, run_id: str = "pdfingest-test") -> tuple[list[dict], dict]:
+        folder = os.path.join(self.out, run_id)
+        with open(os.path.join(folder, "pages.jsonl"), encoding="utf-8") as handle:
+            records = [json.loads(line) for line in handle]
+        with open(os.path.join(folder, "report.json"), encoding="utf-8") as handle:
+            return records, json.load(handle)
+
+    def test_dry_run_writes_nothing(self):
+        code = self.run_cli("--ch-id", "10S04", "--linked")
+        self.assertEqual(code, 1)  # the missing worksheet is a failure
+        self.assertEqual(os.listdir(self.out), [])
+
+    def test_write_produces_cleaned_records_with_metadata_for_the_chapter_and_its_pdfs(self):
+        code = self.run_cli("--ch-id", "10S04", "--linked", "--write")
+        records, report = self.read_run()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(records), 6)  # chapter pages 3-5 + 3 guide pages
+        chapter_pages = [r for r in records if r["source"]["ft"] == "chapter"]
+        self.assertEqual([r["source"]["pdf_page"] for r in chapter_pages], [4, 5, 6])
+        self.assertEqual([r["source"]["printed_page"] for r in chapter_pages], [2, 3, 4])
+        self.assertTrue(all(r["source"]["printed_page_source"] == "footer_offset" for r in chapter_pages))
+        self.assertTrue(all(FOOTER not in r["text"] and "Rouinfar" not in r["text"] for r in records))
+        self.assertTrue(all("2×23" in r["text"] for r in chapter_pages))
+        self.assertEqual(chapter_pages[0]["source"]["file_sha256"], hashlib.sha256(self.textbook_bytes).hexdigest())
+        self.assertEqual(chapter_pages[0]["looma"]["grade"], {"lo": 10, "hi": 10, "source": "chapter_id", "raw": {},
+                                                              "conflict": False})
+        guide = [r for r in records if r["source"]["ft"] == "pdf"]
+        self.assertEqual(guide[0]["looma"]["ch_id"], ["10S04", "8S03"])
+        self.assertEqual(guide[0]["looma"]["grade"]["source"], "activity_cl")
+        self.assertTrue(all(r["text_method"] == "text_layer" and not r["checked"] for r in records))
+        reasons = report["counts"]["item_reasons"]
+        self.assertEqual((reasons["missing_file"], reasons["language_not_in_scope"]), (1, 1))
+        self.assertEqual(report["counts"]["items"], {"ok": 2, "failed": 1, "skipped": 1})
+        self.assertEqual(report["counts"]["lines_removed"]["running_line"], 6)
+        self.assertEqual(report["records"], 6)
+
+    def transcript_run(self, review: str) -> str:
+        header = {"run": f"T-{review}", "method": {"model": "test-model", "review_status": review},
+                  "inputs": [{"file": "PhET/guide.pdf", "sha256": hashlib.sha256(self.guide_bytes).hexdigest()}]}
+        rows = [{"file": "PhET/guide.pdf", "page": 2, "text": "Guide [Figure 1: Gene machine] text",
+                 "printed_page": None}]  # page 2 of the guide only; pages 1 and 3 keep the text layer
+        return write_transcript_run(temp_dir(self), header, rows)
+
+    def test_unreviewed_transcript_is_used_only_with_the_flag(self):
+        run_dir = self.transcript_run("unreviewed")
+        self.run_cli("--ch-id", "10S04", "--linked", "--write", "--transcripts", run_dir, run_id="a")
+        self.run_cli("--ch-id", "10S04", "--linked", "--write", "--transcripts", run_dir, "--allow-unreviewed",
+                     run_id="b")
+        default_page = [r for r in self.read_run("a")[0] if r["source"]["file"] == "PhET/guide.pdf"][1]
+        allowed_page = [r for r in self.read_run("b")[0] if r["source"]["file"] == "PhET/guide.pdf"][1]
+        self.assertEqual((default_page["text_method"], default_page["fallback_reason"]),
+                         ("text_layer", "transcript_unreviewed"))
+        self.assertEqual((allowed_page["text_method"], allowed_page["text"]), ("transcript", "Guide Figure 1 Gene machine text"))
+        self.assertEqual(allowed_page["transcript"]["model"], "test-model")
+        self.assertEqual(allowed_page["cleaning"]["markers"], {"figure_caption": 1})
+
+    def test_approved_transcript_is_checked(self):
+        self.run_cli("--ch-id", "10S04", "--linked", "--write", "--transcripts", self.transcript_run("approved"))
+        page = [r for r in self.read_run()[0] if r["source"]["file"] == "PhET/guide.pdf"][1]
+        self.assertEqual((page["text_method"], page["review_status"], page["checked"]), ("transcript", "approved", True))
+
+    def test_same_input_gives_the_same_content_hash(self):
+        self.run_cli("--ch-id", "10S04", "--linked", "--write", run_id="one")
+        self.run_cli("--ch-id", "10S04", "--linked", "--write", run_id="two")
+        self.assertEqual(self.read_run("one")[1]["content_sha256"], self.read_run("two")[1]["content_sha256"])
+
+    def test_an_existing_run_folder_is_never_overwritten(self):
+        self.run_cli("--ch-id", "10S04", "--write")
+        self.assertEqual(self.run_cli("--ch-id", "10S04", "--write"), 2)
+
+    def test_path_outside_the_content_folder_is_refused(self):
+        item = dict(GUIDE, _id=ObjectId("000000000000000000000003"), fp="../content/../../", fn="etc/passwd")
+        db = FakeDb(activities=[item], chapters=[CHAPTER_ROW], textbooks=[TEXTBOOK])
+        self.assertEqual(self.run_cli("--all", "--write", db=db), 1)
+        self.assertEqual(self.read_run()[1]["counts"]["item_reasons"], {"path_outside_content_dir": 1})
+
+    def test_damaged_pdf_is_reported_and_other_items_continue(self):
+        write_file(self.content, "PhET/guide.pdf", self.guide_bytes[: len(self.guide_bytes) // 2])
+        self.assertEqual(self.run_cli("--ch-id", "10S04", "--linked", "--write"), 1)
+        records, report = self.read_run()
+        guide = [i for i in report["items"] if i["item_id"] == str(GUIDE["_id"])][0]
+        # Where the cut lands decides whether MuPDF repairs (damaged_pdf) or refuses (unreadable_pdf) the file;
+        # both are failures. The repaired case is pinned in tests/common/test_activity_pages.py.
+        self.assertEqual(guide["status"], "failed")
+        self.assertIn(guide["reason"], ("damaged_pdf", "unreadable_pdf"))
+        self.assertEqual(len(records), 3)  # the chapter's pages are still ingested
+
+    def test_unknown_chapter_is_a_failure(self):
+        self.assertEqual(self.run_cli("--ch-id", "99X01", "--write"), 1)
+        self.assertEqual(self.read_run()[1]["counts"]["item_reasons"], {"chapter_activity_not_found": 1})
+
+    def test_chapter_without_page_range_is_skipped_not_failed(self):
+        db = FakeDb(activities=[CHAPTER_ITEM], chapters=[dict(CHAPTER_ROW, pn="", len="")], textbooks=[TEXTBOOK])
+        self.assertEqual(self.run_cli("--ch-id", "10S04", "--write", db=db), 0)
+        self.assertEqual(self.read_run()[1]["counts"]["items"], {"skipped": 1})
+
+    def test_bad_configuration_exits_2(self):
+        empty = temp_dir(self)
+        cases = {"no selection": [],
+                 "bad activity id": ["--activity-id", "not-an-id"],
+                 "empty content folder": ["--content-dir", empty, "--all"],
+                 "missing content folder": ["--content-dir", os.path.join(empty, "nope"), "--all"]}
+        for name, argv in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.run_cli(*argv), 2)
+
+    def test_the_fake_database_refuses_writes(self):
+        with self.assertRaises(WriteAttempted):
+            self.db.activities.update_one({}, {"$set": {"cl_lo": 1}})
+
+    def test_mongo_unreachable_exits_2(self):
+        with mock.patch.object(ingest_pdfs, "MONGO_TIMEOUT_MS", 300):
+            code = ingest_pdfs.main(["--content-dir", self.content, "--all",
+                                     "--mongo-uri", "mongodb://127.0.0.1:1/"])
+        self.assertEqual(code, 2)
+
+    def test_default_language_is_english_and_recorded(self):
+        self.run_cli("--ch-id", "10S04", "--linked", "--write")
+        records, report = self.read_run()
+        self.assertEqual(report["config"]["lang"], ["en"])
+        self.assertEqual({r["looma"]["lang"] for r in records}, {"en"})
+
+
+# Latin stand-in for the Nepali footer: make_pdf's font has no Devanagari. The Devanagari rules are tested in
+# tests/common/test_text_cleaning.py; here only the file, pages, language and context are checked.
+NP_FOOTER = "Vigyan tatha Prabidhi Kaksha Dash"
+NP_CHAPTER_ROW = dict(CHAPTER_ROW, npn=5, nlen=2)  # the Nepali edition puts the chapter on PDF pages 5-6
+
+
+def nepali_textbook_pdf() -> bytes:
+    """10 pages with the footer on every page; the chapter's 2 pages alone are too few to find it (C2)."""
+    return make_pdf([[f"Nepali heading {n}", f"Nepali body text {n}", f"{NP_FOOTER} {n}"] for n in range(10)])
+
+
+class IngestNepaliTest(unittest.TestCase):
+    """--lang np: the Nepali edition of a chapter (textbooks.nfn, chapters.npn/nlen) and lang "np" PDFs."""
+
+    def setUp(self):
+        self.content = temp_dir(self)
+        self.out = temp_dir(self)
+        write_file(self.content, "textbooks/Class10/Science/Science_10_0016.pdf", textbook_pdf())
+        write_file(self.content, "textbooks/Class10/Science/Science_10_Nepali_0020.pdf", nepali_textbook_pdf())
+        write_file(self.content, "PhET/guide.pdf", guide_pdf())
+        write_file(self.content, "PhET/np.pdf", make_pdf([["Nepali guide page one"], ["Nepali guide page two"]]))
+        self.db = FakeDb(activities=[CHAPTER_ITEM, GUIDE, NEPALI_PDF], chapters=[NP_CHAPTER_ROW], textbooks=[TEXTBOOK])
+
+    def run_cli(self, *extra: str) -> tuple[int, list[dict], dict]:
+        argv = ["--content-dir", self.content, "--out", self.out, "--run-id", "np-test", "--write", *extra]
+        code = ingest_pdfs.run(ingest_pdfs.parse_args(argv), self.db)
+        folder = os.path.join(self.out, "np-test")
+        with open(os.path.join(folder, "pages.jsonl"), encoding="utf-8") as handle:
+            records = [json.loads(line) for line in handle]
+        with open(os.path.join(folder, "report.json"), encoding="utf-8") as handle:
+            return code, records, json.load(handle)
+
+    def test_lang_np_reads_the_nepali_edition_and_nepali_pdfs_only(self):
+        code, records, report = self.run_cli("--ch-id", "10S04", "--linked", "--lang", "np")
+        self.assertEqual(code, 0)
+        chapter = [r for r in records if r["source"]["ft"] == "chapter"]
+        self.assertEqual([r["source"]["pdf_page"] for r in chapter], [5, 6])
+        self.assertEqual(chapter[0]["source"]["file"], "textbooks/Class10/Science/Science_10_Nepali_0020.pdf")
+        self.assertEqual(chapter[0]["record_id"], "66cfa53deffa289e1ea97541:np:p5")
+        self.assertEqual(chapter[0]["looma"]["lang"], "np")
+        self.assertEqual(chapter[0]["looma"]["ndn"], "वंशानुक्रम")
+        self.assertIn("Nepali body text 4", chapter[0]["text"])
+        nepali_pdf = [r for r in records if r["source"]["item_id"] == str(NEPALI_PDF["_id"])]
+        self.assertEqual(len(nepali_pdf), 2)
+        self.assertEqual(report["counts"]["item_reasons"], {"language_not_in_scope": 1})  # the English guide
+
+    def test_neighbouring_pages_remove_the_footer_of_a_short_nepali_chapter(self):
+        _, records, report = self.run_cli("--ch-id", "10S04", "--lang", "np")
+        self.assertTrue(records and all(NP_FOOTER not in r["text"] for r in records))
+        self.assertEqual(report["counts"]["lines_removed"]["running_line"], 2)
+
+    def test_both_languages_give_both_editions_with_distinct_record_ids(self):
+        _, records, report = self.run_cli("--ch-id", "10S04", "--lang", "en", "np")
+        chapter = [r for r in records if r["source"]["ft"] == "chapter"]
+        self.assertEqual(sorted((r["looma"]["lang"], r["source"]["pdf_page"]) for r in chapter),
+                         [("en", 4), ("en", 5), ("en", 6), ("np", 5), ("np", 6)])
+        self.assertEqual(len({r["record_id"] for r in records}), len(records))
+        self.assertEqual(report["counts"]["pages_by_lang"], {"en": 3, "np": 2})
+        self.assertEqual(sorted(r["lang"] for r in report["items"] if r["ft"] == "chapter"), ["en", "np"])
+
+    def test_english_output_does_not_change_when_nepali_is_added(self):
+        _, english_only, _ = self.run_cli("--ch-id", "10S04", "--lang", "en")
+        os.rename(os.path.join(self.out, "np-test"), os.path.join(self.out, "first"))
+        _, both, _ = self.run_cli("--ch-id", "10S04", "--lang", "en", "np")
+        self.assertEqual(english_only, [r for r in both if r["looma"]["lang"] == "en"])
+
+    def test_unknown_language_is_refused_by_the_parser(self):
+        with self.assertRaises(SystemExit):
+            ingest_pdfs.parse_args(["--all", "--lang", "hi"])
+
+    def test_a_page_of_ocr_scraps_keeps_its_record_but_not_its_text(self):
+        scraps = ["ae", "ff", "SF", "छि"] * 6
+        write_file(self.content, "PhET/np.pdf", make_pdf([["Nepali guide page one"], scraps]))
+        code, records, report = self.run_cli("--activity-id", str(NEPALI_PDF["_id"]), "--lang", "np")
+        self.assertEqual(code, 0)
+        first, second = records
+        self.assertEqual(first["text"], "Nepali guide page one")
+        self.assertNotIn("ocr_fragments", first["cleaning"])
+        self.assertEqual((second["text"], second["cleaning"]["ocr_fragments"]), ("", {"lines": 24, "short_lines": 24}))
+        self.assertEqual(report["counts"]["ocr_fragment_pages"], 1)
+        self.assertEqual(report["ocr_fragment_pages"], [{"item_id": str(NEPALI_PDF["_id"]), "pdf_page": 2,
+                                                         "lines": 24, "short_lines": 24}])
+        self.assertEqual(report["empty_pages"][0]["pdf_page"], 2)  # the chunker skips it like any empty page
+
+    # Latin junk of 120 letters: on a Nepali page it is OCR of the wrong script (C6), on an English page it is text.
+    LATIN_JUNK = ["bar jo nape eea ae Age baer as", "Es ft wi hacer eed iene Loner we",
+                  "ay ee iT ois nd tig forge Loner be", "ie fees ger pe ter bye iCette oe ae", "Ry dr int nee ree goraps"]
+
+    def test_a_nepali_page_in_the_wrong_script_keeps_its_record_but_not_its_text(self):
+        write_file(self.content, "PhET/np.pdf", make_pdf([["Nepali guide page one"], self.LATIN_JUNK]))
+        code, records, report = self.run_cli("--activity-id", str(NEPALI_PDF["_id"]), "--lang", "np")
+        self.assertEqual(code, 0)
+        first, second = records
+        self.assertEqual(first["text"], "Nepali guide page one")  # under 100 letters: not judged
+        self.assertNotIn("low_devanagari", first["cleaning"])
+        self.assertEqual(second["text"], "")
+        self.assertEqual(second["cleaning"]["low_devanagari"], {"letters": 120, "devanagari_share": 0.0})
+        self.assertEqual(report["counts"]["low_devanagari_pages"], 1)
+        self.assertEqual(report["low_devanagari_pages"], [{"item_id": str(NEPALI_PDF["_id"]), "pdf_page": 2,
+                                                           "letters": 120, "devanagari_share": 0.0}])
+        self.assertEqual(report["empty_pages"][0]["pdf_page"], 2)
+
+    def test_an_english_page_is_never_judged_by_its_script(self):
+        write_file(self.content, "PhET/guide.pdf", make_pdf([self.LATIN_JUNK]))
+        code, records, report = self.run_cli("--activity-id", str(GUIDE["_id"]), "--lang", "en")
+        self.assertEqual(code, 0)
+        self.assertIn("bar jo nape", records[0]["text"])
+        self.assertNotIn("low_devanagari", records[0]["cleaning"])
+        self.assertEqual((report["counts"]["low_devanagari_pages"], report["low_devanagari_pages"]), (0, []))
+
+
+if __name__ == "__main__":
+    unittest.main()

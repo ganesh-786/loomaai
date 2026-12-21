@@ -128,15 +128,33 @@ def pdf_segments(rows: list[dict]) -> list[Segment]:
 
 
 def _split(text: str, separators: list[str], config: ChunkConfig, counter: TokenCounter) -> list[str]:
-    """Splits text with LangChain. Whitespace is kept, so every chunk is an exact slice of the text."""
+    """Splits text with LangChain. Whitespace is kept, so every chunk is an exact slice of the text.
+
+    LangChain adds up the token counts of stripped pieces. That sum is exact for e5's tokenizer but too low for
+    tokenizers that make tokens of the whitespace between pieces (harrier, EmbeddingGemma 2: chunks of up to 349
+    tokens for a 200 target on 2026-12-08). So every chunk is counted as the model will see it, and when one is over
+    the target the whole text is split again with a smaller size, until all fit. Splitting it all again, not only
+    the chunk over, keeps the chunks in order with their overlaps, which locate() relies on. When every chunk fits
+    on the first pass, as for e5, the chunks are those of that pass, unchanged.
+    """
     if counter.full(text) <= config.target:
         return [text]   # LangChain cuts a text with no separator in it by character, even when it fits
-    splitter = RecursiveCharacterTextSplitter(
-        separators=separators, is_separator_regex=True, keep_separator="end", strip_whitespace=False,
-        chunk_size=config.target - counter.full(""), chunk_overlap=config.overlap,
-        # LangChain adds up the sizes of the pieces. e5 counts the space after a piece as a token, but only alone.
-        length_function=lambda piece: counter.bare(piece.strip()))
-    return splitter.split_text(text)
+    first_size = size = config.target - counter.full("")
+    while True:
+        splitter = RecursiveCharacterTextSplitter(
+            separators=separators, is_separator_regex=True, keep_separator="end", strip_whitespace=False,
+            # The overlap shrinks with the size, so it keeps its share of each chunk.
+            chunk_size=size, chunk_overlap=config.overlap * size // first_size,
+            # LangChain adds up the sizes of the pieces. e5 counts the space after a piece as a token, but only alone.
+            length_function=lambda piece: counter.bare(piece.strip()))
+        chunks = splitter.split_text(text)
+        largest = max(counter.full(chunk.strip()) for chunk in chunks)
+        if largest <= config.target:
+            return chunks
+        # Shrink by the share the largest chunk is over; at least by one token, so the loop always ends.
+        size = min(size - 1, size * config.target // largest)
+        if size < 1:
+            raise ChunkError(f"no chunk size fits the target {config.target}: a chunk still has {largest} tokens")
 
 
 def locate(text: str, chunks: list[str]) -> list[tuple[int, int]]:
