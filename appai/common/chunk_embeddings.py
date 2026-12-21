@@ -1,7 +1,9 @@
 """Check chunks, embed them through LangChain's Embeddings interface, and check the vectors.
 
-What: read_chunks() validates a chunking run, load_embeddings() returns the pinned model as a LangChain Embeddings,
-check_vectors() validates its output, read_vectors() reads a finished run back.
+What: read_chunks() validates a chunking run, embedding_text() gives the text to embed for a chunk (its context header,
+if any, then its text), load_embeddings() returns the pinned model as a LangChain Embeddings (an ONNX model, a static
+model2vec model, or a sentence-transformers model), check_vectors() validates its output, read_vectors() reads a finished
+run back.
 Why: a wrong model, a wrong prefix, blank text or text over the token limit still gives a valid-looking vector, so each
 is checked here and stops the run.
 How: imported by appai/cli/embed_chunks.py. Search must use the same load_embeddings() for its queries.
@@ -25,7 +27,7 @@ from .chunk_sources import PDF, VIDEO
 from .chunking import PDF_CHUNKER, VIDEO_CHUNKER
 from .chunking import SCHEMA as CHUNK_SCHEMA
 from .chunking import TokenCounter
-from .embedding_profiles import CLS, ONNX, Profile, sha256_file, verify_model
+from .embedding_profiles import CLS, ONNX, SENTENCE, STATIC, Profile, sha256_file, verify_model
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +83,22 @@ def _check_chunk(chunk: dict, where: str, profile: Profile, counter: TokenCounte
     tokens = counter.full(text)
     _require(tokens == chunk["n_tokens"], where, f"n_tokens is {chunk['n_tokens']}, the tokenizer counts {tokens}")
     _require(tokens <= profile.max_tokens, where, f"{tokens} tokens, over the limit {profile.max_tokens}")
+    if "context" in chunk:
+        context = chunk["context"]
+        _require(isinstance(context, str) and bool(context.strip()), where, "blank context")
+        with_context = counter.full(embedding_text(chunk))
+        _require(with_context <= profile.max_tokens, where,
+                 f"{with_context} tokens with its context, over the limit {profile.max_tokens}")
+
+
+def embedding_text(chunk: dict) -> str:
+    """The text the model embeds for a chunk: its contextual-retrieval header, if any, then the chunk text.
+
+    The header comes from appai/cli/contextualize_chunks.py (experiment 2026-12-10, CR-meta). The chunk's own text and
+    its hash never change, so search still shows the same passage.
+    """
+    context = chunk.get("context")
+    return f"{context}\n{chunk['text']}" if context else chunk["text"]
 
 
 def read_chunks(run_dir: str, profile: Profile, tokenizer_file: str) -> list[dict]:
@@ -129,8 +147,8 @@ def read_chunks(run_dir: str, profile: Profile, tokenizer_file: str) -> list[dic
 
 
 class OnnxEmbeddings(Embeddings):
-    """A LangChain Embeddings over an ONNX model: the profile's pooling of the token vectors (their mean, or the first
-    token for CLS models such as bge-m3), scaled to length 1.
+    """A LangChain Embeddings over an ONNX model: the profile's pooling of the token vectors (their mean, the first
+    token for CLS models such as bge-m3, or the model's own "sentence_embedding" output), scaled to length 1.
 
     Each text is run on its own, so a vector never depends on its neighbors and needs no padding. On this model that
     was also faster than batches of 16 (2.9 s against 5.1 s for 109 chunks, dev machine).
@@ -142,6 +160,9 @@ class OnnxEmbeddings(Embeddings):
         tokenizer.no_padding()
         self._session, self._tokenizer, self._profile = session, tokenizer, profile
         self._inputs = {entry.name for entry in session.get_inputs()}
+        # Text-only calls to a multimodal graph (EmbeddingGemma 2: image, video and audio features) feed zero rows.
+        self._empty_media = {entry.name: np.zeros((0, entry.shape[-1]), dtype=np.float32)
+                             for entry in session.get_inputs() if entry.name.endswith("_features")}
 
     def _embed(self, prefix: str, text: str) -> list[float]:
         _require(bool(text.strip()), "embedding", "blank text")
@@ -150,9 +171,13 @@ class OnnxEmbeddings(Embeddings):
         _require(tokens <= self._profile.max_tokens, "embedding",
                  f"{tokens} tokens, over the limit {self._profile.max_tokens}")
         feed = {"input_ids": ids, "attention_mask": np.ones_like(ids), "token_type_ids": np.zeros_like(ids)}
-        # The first output holds one vector per token for every model pinned so far (checked 2026-12-02).
-        hidden = self._session.run(None, {name: value for name, value in feed.items() if name in self._inputs})[0]
-        pooled = hidden[0][0] if self._profile.pooling == CLS else hidden[0].mean(axis=0)
+        feed = {name: value for name, value in feed.items() if name in self._inputs} | self._empty_media
+        if self._profile.pooling == SENTENCE:
+            pooled = self._session.run([SENTENCE], feed)[0][0]
+        else:
+            # The first output holds one vector per token for the mean and CLS models (checked 2026-12-02).
+            hidden = self._session.run(None, feed)[0]
+            pooled = hidden[0][0] if self._profile.pooling == CLS else hidden[0].mean(axis=0)
         length = np.linalg.norm(pooled)
         _require(bool(np.isfinite(length)) and length > 0, "embedding", "the model returned a zero or non-finite vector")
         return (pooled / length).astype(np.float32).tolist()
@@ -168,6 +193,88 @@ class OnnxEmbeddings(Embeddings):
 
     def embed_query(self, text: str) -> list[float]:
         """Embeds a search query. Raises EmbeddingError for blank text or text over the limit."""
+        return self._embed(self._profile.query_prefix, text)
+
+
+def unknown_token_id(tokenizer: Tokenizer) -> int | None:
+    """The id of the tokenizer's unknown token, or None if it has none.
+
+    Unigram tokenizers (potion's) name it by id ("unk_id"); WordLevel, WordPiece and BPE name it by text ("unk_token").
+    """
+    model = json.loads(tokenizer.to_str())["model"]
+    if model.get("unk_id") is not None:
+        return model["unk_id"]
+    return tokenizer.token_to_id(model["unk_token"]) if model.get("unk_token") else None
+
+
+def read_static_matrix(path: str, profile: Profile, vocab_size: int) -> np.ndarray:
+    """Maps a model2vec model.safetensors (one int8 tensor "embeddings") without loading it into memory.
+
+    The file is read through np.memmap, so only the rows a text uses are paged in: on the Box the 128 MB matrix then
+    costs memory per token used, not up front. The safetensors layout is an 8-byte header length, a JSON header and the
+    raw data; reading it directly avoids a dependency.
+
+    Args:
+        path: the model.safetensors file.
+        profile: the model's profile; its dims must match the matrix.
+        vocab_size: the tokenizer's vocabulary size; the matrix must have one row per token id.
+
+    Returns:
+        A read-only int8 array of shape (vocab_size, profile.dims).
+
+    Raises:
+        ValueError: the file is not one int8 matrix of that shape.
+    """
+    with open(path, "rb") as handle:
+        header_size = int.from_bytes(handle.read(8), "little")
+        header = json.loads(handle.read(header_size))
+    tensor = header.get("embeddings") or {}
+    if tensor.get("dtype") != "I8":
+        raise ValueError(f"{path}: tensor 'embeddings' is {tensor.get('dtype')}, expected I8")
+    rows, dims = tensor["shape"]
+    if dims != profile.dims:
+        raise ValueError(f"{path}: {dims} dims, the profile {profile.name} has {profile.dims}")
+    if rows != vocab_size:
+        raise ValueError(f"{path}: {rows} rows, the tokenizer has {vocab_size} token ids")
+    start, end = tensor["data_offsets"]
+    if end - start != rows * dims:
+        raise ValueError(f"{path}: {end - start} bytes of data, expected {rows * dims}")
+    return np.memmap(path, dtype=np.int8, mode="r", offset=8 + header_size + start, shape=(rows, dims))
+
+
+class StaticEmbeddings(Embeddings):
+    """A LangChain Embeddings over a static model2vec model (potion): the mean of the text's token rows, scaled to
+    length 1, as model2vec's StaticModel.encode computes it.
+
+    Like model2vec: no special tokens, unknown tokens dropped. Unlike it: text over the limit is refused, not cut, so
+    a chunk is never embedded only in part (the ONNX models do the same). Newlines become spaces, as for ONNX models.
+    """
+
+    def __init__(self, matrix: np.ndarray, tokenizer: Tokenizer, profile: Profile):
+        """Args: the int8 matrix (one row per token id), the model's tokenizer, and its profile."""
+        tokenizer.no_truncation()
+        tokenizer.no_padding()
+        self._matrix, self._tokenizer, self._profile = matrix, tokenizer, profile
+        self._unknown = unknown_token_id(tokenizer)
+
+    def _embed(self, prefix: str, text: str) -> list[float]:
+        _require(bool(text.strip()), "embedding", "blank text")
+        ids = self._tokenizer.encode(prefix + text.replace("\n", " "), add_special_tokens=False).ids
+        _require(len(ids) <= self._profile.max_tokens, "embedding",
+                 f"{len(ids)} tokens, over the limit {self._profile.max_tokens}")
+        known = [token for token in ids if token != self._unknown]
+        _require(bool(known), "embedding", "no known token in the text")
+        pooled = self._matrix[known].astype(np.float32).mean(axis=0)
+        length = np.linalg.norm(pooled)
+        _require(bool(np.isfinite(length)) and length > 0, "embedding", "the model returned a zero or non-finite vector")
+        return (pooled / length).astype(np.float32).tolist()
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        """Embeds passages. Raises EmbeddingError for blank text, text over the limit or text of no known token."""
+        return [self._embed(self._profile.passage_prefix, text) for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        """Embeds a search query. Raises EmbeddingError as embed_documents does."""
         return self._embed(self._profile.query_prefix, text)
 
 
@@ -189,9 +296,13 @@ def load_embeddings(profile: Profile, model_dir: str, threads: int = 4) -> Embed
         ImportError: the runtime is not installed.
     """
     verify_model(profile, model_dir)
-    if profile.runtime == ONNX:
+    if profile.runtime in (ONNX, STATIC):
         tokenizer = Tokenizer.from_file(os.path.join(model_dir, "tokenizer.json"))
-        return OnnxEmbeddings(open_session(os.path.join(model_dir, "model.fp32.onnx"), threads), tokenizer, profile)
+        model_path = os.path.join(model_dir, profile.model_file)
+        if profile.runtime == STATIC:  # threads unused: one row lookup and a mean per text
+            matrix = read_static_matrix(model_path, profile, tokenizer.get_vocab_size(with_added_tokens=True))
+            return StaticEmbeddings(matrix, tokenizer, profile)
+        return OnnxEmbeddings(open_session(model_path, threads), tokenizer, profile)
     import torch
     from langchain_huggingface import HuggingFaceEmbeddings
 
