@@ -1,0 +1,25 @@
+{
+  "_what": "The items the public Search demo's Qdrant Cloud index holds: python -m appai.cli.publish_index --items appai/web/heredity-items.json",
+  "_why": "Demo scope since 2026-12-08: Heredity (chapter 10S04) resources only. See docs/experiments/2026-12-08-demo-heredity-only.md.",
+  "_titles": "Each title must match the source index exactly, so a wrong id stops the publish instead of dropping a resource.",
+  "pdf": {
+    "66cfa53deffa289e1ea97541": "Heredity",
+    "5dd481b75c9304f25c311abd": "Gene Expression Guide",
+    "6426ffa474f612aec9318a2a": "Natural Selection Guide"
+  },
+  "video": {
+    "5840bcc035249bb06f16e9a1": "What Is Epigenetics",
+    "58ffbe36cc33e6f897d63af2": "Chromosom-es Chroma-tids, tin",
+    "58ffbe36cc33e6f897d63b02": "DNA",
+    "58ffbe36cc33e6f897d63b05": "Evolution & Natural Selection",
+    "58ffbe36cc33e6f897d63b06": "Natural Selection & Owl Butterfly",
+    "58ffbe36cc33e6f897d63b08": "Genetics 101 Part 1: What are genes?",
+    "58ffbe36cc33e6f897d63b09": "Genetics 101 Part 2: What are SNPs?",
+    "58ffbe36cc33e6f897d63b0a": "Where do your genes come from?",
+    "58ffbe36cc33e6f897d63b0b": "Genetics 101 What are Phenotypes?",
+    "58ffbe36cc33e6f897d63b0c": "Hardy-Weinberg Principle",
+    "58ffbe36cc33e6f897d63b0d": "Introduction to Heredity",
+    "58ffbe36cc33e6f897d63b0e": "Punnett Square Fun",
+    "5aa46f88a003a907048555f0": "Is DNA the Future of Data Storage"
+  }
+}

@@ -1,0 +1,24 @@
+# Packages of the EmbeddingGemma 2 Search demo (appai/web_gemma/streamlit_app.py) on Streamlit Community Cloud, which
+# installs the requirements file next to the main file. The e5-small demo's list (appai/web/requirements.txt, same
+# versions) plus onnxruntime, because this app embeds the questions itself: Qdrant Cloud has no inference model for
+# EmbeddingGemma 2. onnxruntime 1.31.1 and tokenizers 0.22.2 are the versions that built the stored vectors (the
+# vector runs' manifests, 2026-12-09). No torch, sentence-transformers or transformers. Installed together in a clean
+# python:3.12-slim on 2026-12-09: 710 MB, page peak 774 MiB under a 1 GB cap (gate G0,
+# docs/experiments/2026-12-09-demo-embeddinggemma.md). Checked by tests/web/test_streamlit_app_gemma.py.
+streamlit==1.41.1
+qdrant-client==1.20.0
+onnxruntime==1.31.1
+# The page's modules import these at load time: retrieval.py -> chunk_embeddings.py (tokenizers, numpy),
+# chunking.py (langchain-text-splitters), and chunk_sources.py -> page_metadata.py -> activity.py and
+# activity_chapter.py (PyMuPDF, requests, pymongo, langchain-huggingface). Nothing connects to MongoDB.
+# huggingface-hub also downloads the pinned model files on the first start.
+langchain-core==0.3.65
+langchain-text-splitters==0.3.8
+langchain-huggingface==0.3.0
+tokenizers==0.22.2
+huggingface-hub==0.36.2
+numpy==2.5.5
+PyMuPDF==1.24.13
+pymongo==4.10.1
+requests==2.32.3
+PyYAML==6.0.4
