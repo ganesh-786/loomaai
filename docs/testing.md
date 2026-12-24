@@ -2,7 +2,7 @@
 
 For developers changing loomaai: how to run the tests and the golden-set evaluation, and the latest results.
 
-Last verified: 2026-12-07: tests run on `11cb3f30` plus the changes of branch `feat/p5-17-public-search-demo` (see
+Last verified: 2026-12-08: tests run on `11cb3f30` plus the changes of branch `test/p5-18-retrieval-metrics` (see
 "Latest results")
 
 ## Unit tests
@@ -45,11 +45,31 @@ cloud keys and qdrant-client 1.20.0. How to run them: [deploy-public-demo.md](de
 How to run it and read the output: [golden-eval.md](golden-eval.md). Experiment records: [experiments/](experiments/).
 Model scorecard: [comparisons/embedding-models.md](comparisons/embedding-models.md).
 
+## Box-fit gates
+What the gates check and how to read a verdict: [box-fit.md](box-fit.md). The unit tests use only Python's standard
+library, so they also run with the host's `python3`:
+```bash
+python3 -m unittest tests.common.test_box_fit tests.cli.test_box_fit
+```
+The integration controls show that each gate can fail. They start real containers, so they run on the host, not in
+the app image. They need Docker with arm64 emulation, the images and the model folders listed in
+[box-fit.md](box-fit.md#what-you-need), and about 3 minutes:
+```bash
+INTEGRATION=1 BOX_FIT_MODELS_DIR=<models folder> python3 -m unittest -v tests.integration.test_box_fit_controls
+```
+
 ## Latest results
+In rows before 2026-12-07, "Passed" is unittest's "Ran" count, which includes skipped tests.
+
 | Date | Commit | Command | Passed | Failed | Skipped | Notes |
 |---|---|---|---|---|---|---|
+| 2026-12-10 | `fa2f3115` + uncommitted changes: word check and EmbeddingGemma 2 cutoff 0.72 (`feat/p5-21-retrieval-eval`) | `python -m unittest discover -s tests -t .` (image command above, `--network none`, repo read-only) | 756 (ran 803) | 1 | 46 | **1 failure, known cause:** `tests/common/test_chunk_embeddings.py` `test_candidates_have_no_cutoff_so_search_does_not_offer_them` still lists EmbeddingGemma 2 as a model without a cutoff; it now has 0.72 on purpose. Fix (drop it from that list) awaits approval. 5 new tests (`test_search_page.py` 4, `test_streamlit_app_gemma.py` 1) and 2 updated for the measured model; before the code, 13 checks failed. Integration: `test_search_page_eval` with `SEARCH_IT_MODELS=embeddinggemma-2-int8` passed (772 MiB, not Box numbers). Results: [experiment record](experiments/2026-12-10-gemma-min-score.md) |
+| 2026-12-08 | `11cb3f30` + uncommitted changes: HitRate, Precision, Recall and F1 at 5 and 10 with 95% intervals (`test/p5-18-retrieval-metrics`) | `python -m unittest discover -s tests -t .` (image command above, `--network none`, repo mounted read-only) | 449 | 0 | 37 | baseline on `11cb3f30` before the change: 434 / 0 / 37 (the 3 box-fit test files left out: their code is not on this branch). 15 new tests (`test_rank_metrics.py` 12, `test_eval_golden.py` 3) and 4 new checks in the whole-run test. Before the code, the 2 modules gave 52 run, 16 errors: `precision_at_k`, `f1_at_k`, `mean_ci` missing; `hitrate@5` / `precision@5` keys and the new table missing. No labelled run: labels not graded yet |
 | 2026-12-07 | `11cb3f30` + uncommitted changes: public demo, cloud mode (`feat/p5-17-public-search-demo`) | `tests.integration.test_cloud_search` against Qdrant Cloud with the read-only key, qdrant-client 1.20.0 | 4 | 0 | 0 | after `publish_index --write` (run `publish-2026-12-07-e5-small-1`, 1,339 points read back the same). Q0 10S04 first; Q1 76 of 76 rankings identical; Q3 p95 0.753 s; Q4 write refused. Q2 (176 MiB) and Q5 (16/16 links): [experiment record](experiments/2026-12-07-public-demo-hosting.md) |
 | 2026-12-07 | same | `python -m unittest discover -s tests -t .` (image command above, read-only), on qdrant-client 1.12.1 and again with 1.20.0 installed in a throwaway container | 497 | 0 | 41 | baseline on `11cb3f30`: 434 / 0 / 37. 59 new tests run (`test_retrieval_cloud.py` 17, `test_search_page.py` 8, `test_streamlit_app.py` 13, `test_publish_index.py` 21) + 4 cloud integration tests, skipped without their settings. The new page tests failed before the page code (6 failures, 1 error), the entry tests before the entry existed. The `publish_index` tests were written before the module but first run after it; 5 deliberate faults in a copy of the module (write into a used collection, no run-id index, no read-back, source problems ignored, undo deleting a shared collection) each made them fail. `test_retrieval.py` fixture: skips an empty upsert, which qdrant-client 1.20 refuses |
+| 2026-12-07 | `65fee2c3` + uncommitted Box-fit code (`feat/p5-16-box-fit-gates`) | `python -m unittest discover -s tests -t .` (image command above, read-only) | 465 (ran 507) | 0 | 42 | 73 new tests: 68 unit (`tests/common/test_box_fit.py` 40, `tests/cli/test_box_fit.py` 28) and the 5 Box-fit integration controls, skipped here without their settings. Baseline before the change: ran 434, skipped 37 (434 + 73 = 507) |
+| 2026-12-07 | same | Box-fit integration controls (host command above) | 5 | 0 | 0 | offline fails a Hub download (switch on and off); 512 MiB cap is an OOM kill; 1 GiB passes with the cap read back; qemu default CPU is refused, Cortex-A55 passes; probe = production embedding bit for bit (mean, CLS, sentence-transformers). 178 s |
+| 2026-12-04 | same; tool fingerprint `a3f2efce` | Box-fit runs, one per model ([box-fit.md](box-fit.md)), combined with `--from-runs` | n/a | n/a | n/a | e5-small and MiniLM-L12 fit; mpnet rejected (memory, ARM64); e5-base and bge-m3 rejected (memory). Record: [experiments/2026-12-04-box-fit-gates.md](experiments/2026-12-04-box-fit-gates.md), re-rendered 2026-12-07 after a display-only fix ("n/a" without a unit). Bugs the runs caught and fixed first, each with a test: a relative output folder made Docker refuse to start (exit 125); a shared-file page charged to another container let mpnet pass at 1,315.9 MiB under a 1 GiB cap; the qemu entry is named `aarch64`, not `qemu-aarch64`, on this machine |
 | 2026-12-03 | `b0b433ae` + uncommitted changes: grade filter removed (index is Grade 10 only; the user's decision) | `python -m unittest discover -s tests -t .` (image command above, read-only), then the Search page integration test with `SEARCH_IT_MODELS="e5-small mpnet"`, 3 GB cap | 434 + 1 | 0 | 37 | 442 − 7 grade-filter tests (`test_retrieval.py`) − 2 grade page tests + 1 test that the page has no grade control and searches unfiltered. Integration unchanged: e5-small 1 / 1, mpnet 8 / 1, Heredity chapter first (not Box numbers) |
 | 2026-12-03 | `b0b433ae` + uncommitted changes: tester settings moved to a right column (1/4) | `python -m unittest discover -s tests -t .` (image command above, read-only), then the Search page integration test with `SEARCH_IT_MODELS="e5-small mpnet"`, 3 GB cap | 442 + 1 | 0 | 37 | 1 new layout test. First run: 2 failures, because AppTest 1.41 takes an expander with `icon=` for `st.status`; the icon is now in the label. Integration: e5-small 1 / 1, mpnet 8 / 1, Heredity chapter first (not Box numbers: 5.6 s and 12.0 s load) |
 | 2026-12-03 | `b0b433ae` + uncommitted changes: Search page demo view (`feat/p5-15-search-demo-ux`) | read-only measurement with the page's default settings (e5-small, 0.84, Max results 10, one ranked list) on the evaluation Qdrant, 38 golden questions | n/a | n/a | n/a | a check, not a gate: expected chapter shown 30/30 (rank 1: keyword 7, textbook 7, student 2); off-topic 4/8 empty; grade filter as designed; p50 80 ms, p95 134 ms (not Box numbers). Details: [search-ui.md](search-ui.md#what-the-demo-shows-today-measured) |

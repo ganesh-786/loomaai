@@ -8,8 +8,12 @@ How: imported by appai/cli/search_chunks.py and the Search page. build_retriever
 ready_profiles() lists the models a search can use; stored_items() counts the videos or PDFs a collection holds.
 Where the question becomes a vector (SEARCH_INFERENCE, read by the caller with inference_mode()):
 - local (default; laptop, Looma Box): the model's pinned files on this machine embed it. No network beyond Qdrant.
+  The EmbeddingGemma 2 demo (feat/p5-20, appai/web_gemma/streamlit_app.py) also runs in local mode, against Qdrant
+  Cloud, because Qdrant Cloud has no inference model for it.
 - cloud (public demo, docs/deploy-public-demo.md): Qdrant Cloud Inference embeds it on the server, so this process
   needs no model files. The passages keep the vectors built locally; only the question is embedded in the cloud.
+A deploy can limit the models offered to an allowlist (ready_profiles(allowed=...)), so a demo that shares a cluster
+with another stays inside its own model's collections.
 Inputs: a QdrantClient with a collection of appai/cli/index_chunks.py (copied as-is by appai/cli/publish_index.py
 for the cloud), and, in local mode, the local folder of the same model.
 Outputs: ItemResult objects, best first; an empty list when nothing reaches the minimum score.
@@ -17,6 +21,7 @@ Side effects: reads local files (local mode) and Qdrant. Writes nothing.
 """
 
 import os
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -248,13 +253,15 @@ def build_retriever(client: QdrantClient, source_type: str, profile: Profile, mo
 
 
 def ready_profiles(client: QdrantClient, models_dir: str | None, source_types: tuple[str, ...],
-                   include_candidates: bool = False, inference: str = LOCAL) -> list[Profile]:
+                   include_candidates: bool = False, inference: str = LOCAL,
+                   allowed: Collection[str] | None = None) -> list[Profile]:
     """The models a search can use, in PROFILES order.
 
     A model is ready when it has a cutoff, all its pinned files are in <models_dir>/<name>, and at least one of the
     kinds has its collection in Qdrant. The files are only checked to exist here; build_retrievers() checks their
     hashes when the model is loaded, so listing stays fast. In cloud mode no file is needed, but the model must have
-    a cloud_model and a measured cutoff: candidates are never offered there.
+    a cloud_model and a measured cutoff: candidates are never offered there. With an allowlist, a model outside it is
+    never offered, whatever else is ready: the search then only ever names that model's collections.
 
     Args:
         client: Qdrant.
@@ -263,17 +270,26 @@ def ready_profiles(client: QdrantClient, models_dir: str | None, source_types: t
         include_candidates: also list models under test, which have no measured cutoff (min_score None). Their caller
             must then give build_retrievers() a cutoff. Off by default, so only measured models are offered.
         inference: LOCAL (default) or CLOUD.
+        allowed: names of the only models that may be offered; None (default) allows every model.
 
     Returns:
         The ready models, in PROFILES order.
 
     Raises:
-        ValueError: the inference value is unknown.
+        ValueError: the inference value is unknown, or the allowlist is empty or names a model PROFILES doesn't know
+            (checked before Qdrant is asked, so a typo is reported as a typo, not as "no model is ready").
     """
     mode = inference_mode(inference)
+    if allowed is not None:
+        unknown = sorted(set(allowed) - set(PROFILES))
+        if not allowed or unknown:
+            raise ValueError(f"the allowed models must be known model names; unknown: {', '.join(unknown) or '-'}"
+                             f"{'' if allowed else ' (the list is empty)'}")
     stored = {collection.name for collection in client.get_collections().collections}
 
     def usable(profile: Profile) -> bool:
+        if allowed is not None and profile.name not in allowed:
+            return False
         if mode == CLOUD:
             return bool(profile.cloud_model) and profile.min_score is not None
         return (profile.min_score is not None or include_candidates) and all(
