@@ -70,3 +70,8 @@ def plain_record(doc: dict) -> dict:
 def looma_metadata(record: dict) -> dict:
     """The metadata every type shares: title, subject, chapters, grades, file name and origin."""
     return {column: record.get(looma) for looma, column in LOOMA_FIELDS.items()}
+
+
+def item_metadata(record: dict, resource_type: str) -> dict:
+    """looma_metadata() plus the resource's id and type; every type except video starts its rows with this."""
+    return {"item_id": record["_id"], "resource_type": resource_type, **looma_metadata(record)}

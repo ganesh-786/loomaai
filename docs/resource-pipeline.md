@@ -37,6 +37,7 @@ Keep the sample folder outside git: only the list belongs in the repository.
 | Type | Text used | Rows |
 |---|---|---|
 | `video` | the words of its captions (.srt or .vtt), without times and tags | one per caption language |
+| `wiki` | the article: headings, paragraphs, lists, tables, picture captions, formulas. Not the site notice, menus or fact boxes | one (English) |
 
 A type in the list without a module is counted as left out.
 
@@ -49,7 +50,7 @@ A type in the list without a module is counted as left out.
    | `accepts(record)` | is this Looma record of this type? |
    | `sources(record)` | which files to download |
    | `clean(data, path)` | clean text, one item per language in the file |
-   | `metadata(record)` | the metadata columns; `looma_metadata()` gives the shared ones |
+   | `metadata(record)` | the metadata columns; `item_metadata()` gives the shared ones |
 
 2. Add it to `RESOURCE_TYPES` in `appai/common/resource_types/__init__.py`.
 3. Add its row to the table above.
