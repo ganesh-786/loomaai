@@ -1,0 +1,22 @@
+# Packages of the public Search demo (appai/web/streamlit_app.py) on Streamlit Community Cloud, which installs the
+# requirements file next to the main file. Only what the Search page imports (measured 2026-12-07 in loomaai:latest by
+# importing the page's modules): no torch, onnxruntime, sentence-transformers or transformers, because Qdrant Cloud
+# embeds the questions. Versions are those the unit tests ran with in the loomaai image, except qdrant-client:
+# 1.20.0 has cloud_inference (the image's 1.12.1 doesn't); the suite passes on both. Checked by
+# tests/web/test_streamlit_app.py. See docs/deploy-public-demo.md.
+streamlit==1.41.1
+qdrant-client==1.20.0
+# The page's modules import these at load time even in cloud mode: retrieval.py -> chunk_embeddings.py (tokenizers,
+# numpy), chunking.py (langchain-text-splitters), and chunk_sources.py -> page_metadata.py -> activity.py and
+# activity_chapter.py (PyMuPDF, requests, pymongo, langchain-huggingface). Nothing connects to MongoDB; they are only
+# imported. Small next to a model runtime.
+langchain-core==0.3.65
+langchain-text-splitters==0.3.8
+langchain-huggingface==0.3.0
+tokenizers==0.22.2
+huggingface-hub==0.36.2
+numpy==2.5.5
+PyMuPDF==1.24.13
+pymongo==4.10.1
+requests==2.32.3
+PyYAML==6.0.4

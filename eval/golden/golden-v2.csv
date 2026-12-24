@@ -1,0 +1,161 @@
+id,type,lang,query,expect_ch,expect_pages,set,note
+K01,keyword,en,Heredity,10S04,,heredity-v1,
+K02,keyword,en,Genetics,10S04,,heredity-v1,
+K03,keyword,en,Gene,10S04,,heredity-v1,
+K04,keyword,en,Chromosome,10S04,,heredity-v1,
+K05,keyword,en,DNA,10S04,,heredity-v1,
+K06,keyword,en,Dominant traits,10S04,,heredity-v1,
+K07,keyword,en,Recessive traits,10S04,,heredity-v1,
+K08,keyword,en,Mendel's experiment,10S04,,heredity-v1,
+K09,keyword,en,Sex determination,10S04,,heredity-v1,
+K10,keyword,en,Genetic variation,10S04,,heredity-v1,
+T01,textbook,en,What is heredity?,10S04,,heredity-v1,
+T02,textbook,en,Define genetics.,10S04,,heredity-v1,
+T03,textbook,en,What is a gene?,10S04,,heredity-v1,
+T04,textbook,en,What is the role of chromosomes in heredity?,10S04,,heredity-v1,
+T05,textbook,en,Differentiate between dominant and recessive traits.,10S04,,heredity-v1,
+T06,textbook,en,Describe Mendel's experiment on pea plants.,10S04,,heredity-v1,
+T07,textbook,en,How is the sex of a human child determined?,10S04,,heredity-v1,
+T08,textbook,en,What is genetic variation?,10S04,,heredity-v1,
+T09,textbook,en,What is the difference between heredity and variation?,10S04,,heredity-v1,
+T10,textbook,en,Why are genes important in heredity?,10S04,,heredity-v1,
+S01,student,en,Why do children look like their parents?,10S04,,heredity-v1,
+S02,student,en,How do parents pass their qualities to their children?,10S04,,heredity-v1,
+S03,student,en,Why do some children have their father's eyes?,10S04,,heredity-v1,
+S04,student,en,Can a child look different from both parents?,10S04,,heredity-v1,
+S05,student,en,Why are brothers and sisters not exactly alike?,10S04,,heredity-v1,
+S06,student,en,How does a baby get its mother's and father's characteristics?,10S04,,heredity-v1,
+S07,student,en,Why do some family members have curly hair while others have straight hair?,10S04,,heredity-v1,
+S08,student,en,Does a child inherit all characteristics from its parents?,10S04,,heredity-v1,
+S09,student,en,Why do children from the same family look different?,10S04,,heredity-v1,
+S10,student,en,How are characteristics transferred from one generation to another?,10S04,,heredity-v1,
+N01,offtopic,en,How do planets cook rice?,,,heredity-v1,
+N02,offtopic,en,Who was the first king of Nepal?,,,heredity-v1,"review: 5SS02.08 (pp 46-47, unification) and 5SS05.02 (p 86, Prithvi Narayan Shah) are related but don't answer it"
+N03,offtopic,en,How do I calculate the area of a triangle?,,,heredity-v1,
+N04,offtopic,en,What caused the Second World War?,,,heredity-v1,
+N05,offtopic,en,How can I make a chocolate cake?,,,heredity-v1,
+N06,offtopic,en,Why does the moon need a mobile phone?,,,heredity-v1,
+N07,offtopic,en,What is the capital city of Japan?,,,heredity-v1,
+N08,offtopic,en,How do I repair a computer keyboard?,,,heredity-v1,
+K01,keyword,ne,वंशानुक्रम,10S04,,heredity-v1,
+K02,keyword,ne,आनुवंशिकी,10S04,,heredity-v1,
+K03,keyword,ne,जिन,10S04,,heredity-v1,
+K04,keyword,ne,गुणसूत्र,10S04,,heredity-v1,
+K05,keyword,ne,डीएनए,10S04,,heredity-v1,
+K06,keyword,ne,प्रभावी गुण,10S04,,heredity-v1,
+K07,keyword,ne,अप्रभावी गुण,10S04,,heredity-v1,
+K08,keyword,ne,मेन्डेलको प्रयोग,10S04,,heredity-v1,
+K09,keyword,ne,लिङ्ग निर्धारण,10S04,,heredity-v1,
+K10,keyword,ne,आनुवंशिक विविधता,10S04,,heredity-v1,
+T01,textbook,ne,वंशानुक्रम भनेको के हो?,10S04,,heredity-v1,
+T02,textbook,ne,आनुवंशिकीको परिभाषा दिनुहोस्।,10S04,,heredity-v1,
+T03,textbook,ne,जिन भनेको के हो?,10S04,,heredity-v1,
+T04,textbook,ne,वंशानुक्रममा गुणसूत्रको भूमिका के हुन्छ?,10S04,,heredity-v1,
+T05,textbook,ne,प्रभावी र अप्रभावी गुणबीच फरक छुट्याउनुहोस्।,10S04,,heredity-v1,
+T06,textbook,ne,केराउको बोटमा मेन्डेलले गरेको प्रयोग वर्णन गर्नुहोस्।,10S04,,heredity-v1,
+T07,textbook,ne,मानिसको सन्तानको लिङ्ग कसरी निर्धारण हुन्छ?,10S04,,heredity-v1,
+T08,textbook,ne,आनुवंशिक विविधता भनेको के हो?,10S04,,heredity-v1,
+T09,textbook,ne,वंशानुक्रम र विविधताबीच के फरक छ?,10S04,,heredity-v1,
+T10,textbook,ne,वंशानुक्रममा जिन किन महत्त्वपूर्ण हुन्छन्?,10S04,,heredity-v1,
+S01,student,ne,छोराछोरी किन आमाबुबा जस्तै देखिन्छन्?,10S04,,heredity-v1,
+S02,student,ne,आमाबुबाको गुण बच्चामा कसरी सर्छ?,10S04,,heredity-v1,
+S03,student,ne,केही बच्चाको आँखा बुबाको जस्तै किन हुन्छ?,10S04,,heredity-v1,
+S04,student,ne,बच्चा आमाबुबा दुवैभन्दा फरक देखिन सक्छ?,10S04,,heredity-v1,
+S05,student,ne,एउटै आमाबुबाका दाजुभाइ दिदीबहिनी पनि किन फरक हुन्छन्?,10S04,,heredity-v1,
+S06,student,ne,बच्चामा आमा र बुबाको गुण कसरी आउँछ?,10S04,,heredity-v1,
+S07,student,ne,एउटै परिवारमा कसैको कपाल घुम्रिएको र कसैको सिधा किन हुन्छ?,10S04,,heredity-v1,
+S08,student,ne,बच्चाले आमाबुबाका सबै गुण पाउँछ त?,10S04,,heredity-v1,
+S09,student,ne,एउटै परिवारका बच्चाहरूको रूप किन फरक हुन्छ?,10S04,,heredity-v1,
+S10,student,ne,एउटा पुस्ताबाट अर्को पुस्तामा गुण कसरी सर्छ?,10S04,,heredity-v1,
+N01,offtopic,ne,ग्रहहरूले भात कसरी पकाउँछन्?,,,heredity-v1,
+N02,offtopic,ne,नेपालको पहिलो राजा को थिए?,,,heredity-v1,"review: 5SS02.08 (pp 46-47, unification) and 5SS05.02 (p 86, Prithvi Narayan Shah) are related but don't answer it"
+N03,offtopic,ne,त्रिभुजको क्षेत्रफल कसरी निकाल्ने?,,,heredity-v1,
+N04,offtopic,ne,दोस्रो विश्वयुद्ध हुनुका कारणहरू के हुन्?,,,heredity-v1,
+N05,offtopic,ne,चकलेट केक कसरी बनाउने?,,,heredity-v1,
+N06,offtopic,ne,चन्द्रमालाई मोबाइल फोन किन चाहिन्छ?,,,heredity-v1,
+N07,offtopic,ne,जापानको राजधानी कुन हो?,,,heredity-v1,
+N08,offtopic,ne,कम्प्युटरको किबोर्ड कसरी मर्मत गर्ने?,,,heredity-v1,
+GK01,keyword,en,Physical regions of Nepal,5SS07.03,134-135,5ss0703-draft,
+GK01,keyword,ne,नेपालको प्राकृतिक स्वरूप,5SS07.03,134-135,5ss0703-draft,
+GK02,keyword,en,Himalayan region,5SS07.03,134,5ss0703-draft,related: 5SS06.05 p121
+GK02,keyword,ne,हिमाली प्रदेश,5SS07.03,134,5ss0703-draft,related: 5SS06.05 p121
+GK03,keyword,en,Hilly region,5SS07.03,135,5ss0703-draft,
+GK03,keyword,ne,पहाडी प्रदेश,5SS07.03,135,5ss0703-draft,
+GK04,keyword,en,Terai region,5SS07.03,135,5ss0703-draft,related: 5SS06.05 pp118-121
+GK04,keyword,ne,तराई प्रदेश,5SS07.03,135,5ss0703-draft,related: 5SS06.05 pp118-121
+GK05,keyword,en,Climate of Nepal,5SS07.03,135-136,5ss0703-draft,related: 10S06 pp147-148 (climate change)
+GK05,keyword,ne,नेपालको हावापानी,5SS07.03,135-136,5ss0703-draft,related: 10S06 pp147-148 (climate change)
+GK06,keyword,en,Cold climate,5SS07.03,136,5ss0703-draft,
+GK06,keyword,ne,ठन्डा हावापानी,5SS07.03,136,5ss0703-draft,
+GK07,keyword,en,Major rivers of Nepal,5SS07.03,136,5ss0703-draft,"related: 5SS07.04 p143, 5SS07.06 pp151-155"
+GK07,keyword,ne,नेपालका प्रमुख नदीहरू,5SS07.03,136,5ss0703-draft,"related: 5SS07.04 p143, 5SS07.06 pp151-155"
+GK08,keyword,en,Lakes of Nepal,5SS07.03,136-137,5ss0703-draft,related: 5SS07.06 p154
+GK08,keyword,ne,नेपालका तालहरू,5SS07.03,136-137,5ss0703-draft,related: 5SS07.06 p154
+GK09,keyword,en,Types of soil in Nepal,5SS07.03,137-138,5ss0703-draft,
+GK09,keyword,ne,नेपालमा पाइने माटोका प्रकार,5SS07.03,137-138,5ss0703-draft,
+GK10,keyword,en,Alluvial soil,5SS07.03,137,5ss0703-draft,
+GK10,keyword,ne,पाँगो माटो,5SS07.03,137,5ss0703-draft,
+GT01,textbook,en,Into how many physical regions is Nepal divided?,5SS07.03,"134-135,139",5ss0703-draft,
+GT01,textbook,ne,नेपाललाई कतिओटा प्राकृतिक स्वरूपमा विभाजन गरिएको छ?,5SS07.03,"134-135,139",5ss0703-draft,
+GT02,textbook,en,What are the features of the climate of the Himalayan region?,5SS07.03,"134,136,139",5ss0703-draft,
+GT02,textbook,ne,हिमाली प्रदेशमा पाइने हावापानीका विशेषता के के हुन्?,5SS07.03,"134,136,139",5ss0703-draft,
+GT03,textbook,en,Why is the Terai called the granary of Nepal?,5SS07.03,135,5ss0703-draft,related: 5SS06.05 p119
+GT03,textbook,ne,तराईलाई नेपालको अन्न भण्डार किन भनिन्छ?,5SS07.03,135,5ss0703-draft,related: 5SS06.05 p119
+GT04,textbook,en,Which is the longest river in Nepal?,5SS07.03,136,5ss0703-draft,related: 5SS07.06 pp151-155 (Karnali)
+GT04,textbook,ne,नेपालको सबैभन्दा लामो नदी कुन हो?,5SS07.03,136,5ss0703-draft,related: 5SS07.06 pp151-155 (Karnali)
+GT05,textbook,en,Which is the biggest river in Nepal?,5SS07.03,136,5ss0703-draft,
+GT05,textbook,ne,नेपालको सबैभन्दा ठुलो नदी कुन हो?,5SS07.03,136,5ss0703-draft,
+GT06,textbook,en,Which lake is at the highest place in the world?,5SS07.03,136,5ss0703-draft,
+GT06,textbook,ne,विश्वको सबैभन्दा अग्लो स्थानमा रहेको ताल कुन हो?,5SS07.03,136,5ss0703-draft,
+GT07,textbook,en,Which is the deepest lake in Nepal?,5SS07.03,136,5ss0703-draft,related: 5SS07.06 p154 (Phoksundo)
+GT07,textbook,ne,नेपालको सबैभन्दा गहिरो ताल कुन हो?,5SS07.03,136,5ss0703-draft,related: 5SS07.06 p154 (Phoksundo)
+GT08,textbook,en,Where is lake-bed soil found and why is it best for farming?,5SS07.03,137,5ss0703-draft,
+GT08,textbook,ne,तलैया माटो कहाँ पाइन्छ र खेतीका लागि किन उत्तम मानिन्छ?,5SS07.03,137,5ss0703-draft,
+GT09,textbook,en,"Which region of Nepal has a mild, warm climate?",5SS07.03,135-136,5ss0703-draft,
+GT09,textbook,ne,न्यानो हावापानी कुन प्रदेशमा पाइन्छ?,5SS07.03,135-136,5ss0703-draft,
+GT10,textbook,en,Write two uses each of rivers and lakes.,5SS07.03,"136-137,139",5ss0703-draft,
+GT10,textbook,ne,नदी र तालका दुई दुईओटा उपयोगिता लेख्नुहोस्।,5SS07.03,"136-137,139",5ss0703-draft,
+GS01,student,en,Why is it cold all year in the mountains?,5SS07.03,"134,136",5ss0703-draft,
+GS01,student,ne,हिमालमा किन वर्षैभरि जाडो हुन्छ?,5SS07.03,"134,136",5ss0703-draft,
+GS02,student,en,How hot does it get in the Terai in summer?,5SS07.03,135,5ss0703-draft,
+GS02,student,ne,गर्मीमा तराईमा कति तातो हुन्छ?,5SS07.03,135,5ss0703-draft,
+GS03,student,en,Why do fruits grow well in the hills?,5SS07.03,135-136,5ss0703-draft,
+GS03,student,ne,पहाडमा फलफूल किन राम्रो फल्छ?,5SS07.03,135-136,5ss0703-draft,
+GS04,student,en,Why is it hard to live where it snows?,5SS07.03,134,5ss0703-draft,
+GS04,student,ne,हिउँ पर्ने ठाउँमा बस्न किन गाह्रो हुन्छ?,5SS07.03,134,5ss0703-draft,
+GS05,student,en,Why do so many people live in the Terai?,5SS07.03,135,5ss0703-draft,related: 5SS06.05 pp118-121
+GS05,student,ne,धेरै मान्छे तराईमा किन बस्छन्?,5SS07.03,135,5ss0703-draft,related: 5SS06.05 pp118-121
+GS06,student,en,Where do the big rivers of Nepal come from?,5SS07.03,"134,136",5ss0703-draft,
+GS06,student,ne,नेपालका ठुला नदीहरू कहाँबाट आउँछन्?,5SS07.03,"134,136",5ss0703-draft,
+GS07,student,en,Can we make electricity from river water?,5SS07.03,136,5ss0703-draft,"related: 10S11 p319, 10S16 p414 (hydropower)"
+GS07,student,ne,नदीको पानीबाट बिजुली बनाउन सकिन्छ?,5SS07.03,136,5ss0703-draft,"related: 10S11 p319, 10S16 p414 (hydropower)"
+GS08,student,en,What kind of soil is good for growing rice?,5SS07.03,137,5ss0703-draft,related: 5SS06.05 p119
+GS08,student,ne,धान रोप्न कस्तो माटो राम्रो हुन्छ?,5SS07.03,137,5ss0703-draft,related: 5SS06.05 p119
+GS09,student,en,Why is farming good in the Kathmandu Valley?,5SS07.03,"137,139",5ss0703-draft,related: 5SS06.05 p124
+GS09,student,ne,काठमाडौँ उपत्यकामा खेती किन राम्रो हुन्छ?,5SS07.03,"137,139",5ss0703-draft,related: 5SS06.05 p124
+GS10,student,en,Why do some rivers dry up in winter?,5SS07.03,136,5ss0703-draft,
+GS10,student,ne,हिउँदमा केही खोला किन सुक्छन्?,5SS07.03,136,5ss0703-draft,
+N09,offtopic,en,Who wrote the national anthem of Nepal?,,,offtopic-v2-draft,hard negative: Nepal topic; 5SS02.08 (national personalities) does not mention the anthem
+N09,offtopic,ne,नेपालको राष्ट्रिय गान कसले लेखेका हुन्?,,,offtopic-v2-draft,hard negative: Nepal topic; 5SS02.08 (national personalities) does not mention the anthem
+N10,offtopic,en,What are the rules of football?,,,offtopic-v2-draft,
+N10,offtopic,ne,फुटबल खेलका नियमहरू के के हुन्?,,,offtopic-v2-draft,
+N11,offtopic,en,How do I write a letter to my friend?,,,offtopic-v2-draft,
+N11,offtopic,ne,साथीलाई चिठी कसरी लेख्ने?,,,offtopic-v2-draft,
+N12,offtopic,en,"What is the past tense of ""go""?",,,offtopic-v2-draft,
+N12,offtopic,ne,"अङ्ग्रेजीमा ""go"" को भूतकाल के हुन्छ?",,,offtopic-v2-draft,
+N13,offtopic,en,What is the tallest mountain in Africa?,,,offtopic-v2-draft,"hard negative: Everest video and 5SS07.03 name the world's highest peak, not Africa's"
+N13,offtopic,ne,अफ्रिकाको सबैभन्दा अग्लो हिमाल कुन हो?,,,offtopic-v2-draft,"hard negative: Everest video and 5SS07.03 name the world's highest peak, not Africa's"
+N14,offtopic,en,Why do people celebrate birthdays?,,,offtopic-v2-draft,
+N14,offtopic,ne,मानिसहरू जन्मदिन किन मनाउँछन्?,,,offtopic-v2-draft,
+N15,offtopic,en,When did dinosaurs live on Earth?,,,offtopic-v2-draft,
+N15,offtopic,ne,पृथ्वीमा डाइनोसरहरू कहिले बाँचेका थिए?,,,offtopic-v2-draft,
+N16,offtopic,en,How do I make pizza at home?,,,offtopic-v2-draft,
+N16,offtopic,ne,घरमा पिज्जा कसरी बनाउने?,,,offtopic-v2-draft,
+N17,offtopic,en,How do I learn to play chess?,,,offtopic-v2-draft,
+N17,offtopic,ne,चेस खेल्न कसरी सिक्ने?,,,offtopic-v2-draft,
+N18,offtopic,en,Why do mountains wear shoes?,,,offtopic-v2-draft,nonsense with 5SS07.03 words
+N18,offtopic,ne,पहाडहरूले जुत्ता किन लगाउँछन्?,,,offtopic-v2-draft,nonsense with 5SS07.03 words
+N19,offtopic,en,Can a gene drive a bus?,,,offtopic-v2-draft,nonsense with 10S04 words
+N19,offtopic,ne,के जिनले बस चलाउन सक्छ?,,,offtopic-v2-draft,nonsense with 10S04 words
+N20,offtopic,en,What colour is the number seven?,,,offtopic-v2-draft,
+N20,offtopic,ne,सात अङ्कको रङ कस्तो हुन्छ?,,,offtopic-v2-draft,
