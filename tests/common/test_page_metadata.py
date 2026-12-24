@@ -5,7 +5,9 @@ Run: python -m unittest discover -s tests -t .   (offline)
 
 import unittest
 
-from appai.common.page_metadata import (SCHEMA, build_page_record, chapter_grade, item_grade, normalize_ch_ids,
+from appai.common.page_metadata import (SCHEMA, build_page_record, chapter_grade, chapter_prefix, item_grade,
+                                        item_grades, item_subjects, metadata_issues, normalize_ch_ids, page_validation,
+                                        subject_map,
                                         parse_grade, printed_page_offset, resolve_printed_page)
 from appai.common.transcripts import TranscriptPage
 
@@ -174,6 +176,128 @@ class BuildPageRecordTest(unittest.TestCase):
 
     def test_missing_language_is_recorded_as_unknown_in_the_id(self):
         self.assertEqual(self.record(lang=None)["record_id"], "66cfa53deffa289e1ea97541:unknown:p77")
+
+
+SUBJECTS = {"10S": "science", "8S": "science", "9S": "science", "5SS": "social studies", "10M": "math"}
+
+
+class GradeSetTest(unittest.TestCase):  # problem 1: a curated range that leaves out a linked chapter's grade
+    def test_a_linked_chapter_grade_outside_the_curated_range_is_added_and_the_range_kept(self):
+        item = dict(GENE_GUIDE, cl_lo=8, cl_hi=8, ch_id=["10S04"])
+        item.pop("\ufeffcl_lo")
+        self.assertEqual(item_grades(item, item_grade(item)), {"grades": [8, 10], "linked": [10],
+                                                               "sources": ["activity_cl", "linked_chapters"]})
+        self.assertEqual(item_grade(item)["lo"], 8)  # the curated value itself is never changed
+
+    def test_linked_grades_inside_the_curated_range_add_nothing(self):
+        grades = item_grades(dict(GENE_GUIDE, ch_id=["10S04"]), item_grade(GENE_GUIDE))
+        self.assertEqual((grades["grades"], grades["sources"]), ([9, 10], ["activity_cl"]))
+
+    def test_a_chapter_has_its_own_grade(self):
+        self.assertEqual(item_grades(CHAPTER, item_grade(CHAPTER)),
+                         {"grades": [10], "linked": [10], "sources": ["chapter_id"]})
+
+    def test_no_grade_anywhere_gives_an_empty_set(self):
+        item = {"ft": "pdf", "ch_id": []}
+        self.assertEqual(item_grades(item, item_grade(item)), {"grades": [], "linked": [], "sources": []})
+
+
+class SubjectTest(unittest.TestCase):  # problem 5: subject from the chapter's textbook, keys kept as stored
+    def test_chapter_prefix(self):
+        self.assertEqual([chapter_prefix(v) for v in ("10S04", "5SS07.03", "10M01", "S04", None)],
+                         ["10S", "5SS", "10M", None, None])
+
+    def test_a_chapter_gets_its_textbook_subject(self):
+        self.assertEqual(item_subjects(CHAPTER, SUBJECTS), {"subjects": ["science"], "source": "chapter_id"})
+
+    def test_a_pdf_gets_the_subjects_of_its_linked_chapters(self):
+        item = dict(NATURAL_SELECTION, ch_id=["9S04", "5SS07.03", "99X01"])
+        self.assertEqual(item_subjects(item, SUBJECTS), {"subjects": ["science", "social studies"],
+                                                         "source": "linked_chapters"})
+
+    def test_an_unknown_prefix_gives_no_subject(self):
+        self.assertEqual(item_subjects(CHAPTER, {}), {"subjects": [], "source": "none"})
+
+    def test_the_subject_map_comes_from_textbooks_and_refuses_a_prefix_with_two_subjects(self):
+        rows = [{"prefix": "10S", "subject": "science"}, {"prefix": "10S", "subject": "science"},
+                {"prefix": "9X", "subject": "math"}, {"prefix": "9X", "subject": "english"}, {"prefix": "7S"}]
+        mapping, problems = subject_map(rows)
+        self.assertEqual(mapping, {"10S": "science"})
+        self.assertEqual(problems, [{"prefix": "7S", "reason": "no_subject", "subjects": []},
+                                    {"prefix": "9X", "reason": "ambiguous", "subjects": ["english", "math"]}])
+
+
+class MetadataIssuesTest(unittest.TestCase):  # problems 1, 2, 3 and 5 reported, never silently fixed
+    def issues(self, item, subjects=SUBJECTS):
+        grade = item_grade(item)
+        return metadata_issues(item, grade, item_grades(item, grade), item_subjects(item, subjects))
+
+    def test_a_clean_chapter_has_no_issue(self):
+        self.assertEqual(self.issues(CHAPTER), [])
+
+    def test_each_curation_problem_is_named(self):
+        excluded = dict(GENE_GUIDE, cl_lo=8, cl_hi=8, ch_id=["10S04"])
+        excluded.pop("\ufeffcl_lo")
+        self.assertEqual(self.issues(excluded), ["curated_grade_excludes_linked_chapter"])
+        self.assertEqual(self.issues(dict(GENE_GUIDE, cl_lo=7)), ["grade_key_conflict"])  # BOM twin says 9
+        self.assertIn("lang_missing", self.issues(dict(GENE_GUIDE, lang=None)))
+        self.assertIn("subject_keys_empty", self.issues(dict(GENE_GUIDE, key1=None, key2="", key3=None, key4=None)))
+        self.assertEqual(self.issues(dict(CHAPTER, key1="Math")), ["chapter_key1_differs_from_textbook_subject"])
+        self.assertEqual(self.issues(CHAPTER, subjects={}), ["subject_missing"])
+        self.assertEqual(self.issues({"ft": "pdf", "lang": "en", "key1": "Science"}), ["grade_missing",
+                                                                                       "subject_missing"])
+
+    def test_a_finer_pdf_key1_is_not_an_issue(self):
+        self.assertEqual(self.issues(dict(GENE_GUIDE, key1="Physics", ch_id=["10S04"])), [])  # part of science
+
+
+class RecordAdditionsTest(unittest.TestCase):
+    def record(self, item=GENE_GUIDE, lang="en", **extra):
+        return build_page_record(run_id="r", item=item, base={"collection": "activities", "source_id": "x",
+                                 "title": item.get("dn")}, lang=lang, relative_path="PhET/g.pdf", file_sha256="f" * 64,
+                                 pdf_page=1, printed_page=(None, "none"), text="Some text", fallback_reason=None,
+                                 transcript=None, cleaning={}, **extra)
+
+    def test_new_fields_sit_next_to_the_unchanged_curated_ones(self):
+        record = self.record(subject_by_prefix=SUBJECTS)
+        looma = record["looma"]
+        self.assertEqual(looma["grade"], item_grade(GENE_GUIDE))
+        self.assertEqual((looma["grades"], looma["grades_source"], looma["linked_chapter_grades"]),
+                         ([8, 9, 10], ["activity_cl", "linked_chapters"], [8, 10]))
+        self.assertEqual((looma["subjects"], looma["subject_source"]), (["science"], "linked_chapters"))
+        self.assertEqual((looma["lang_source"], looma["lang_raw"]), ("activity", "en"))
+        self.assertEqual(looma["issues"], ["curated_grade_excludes_linked_chapter"])  # 8S03 is grade 8
+        self.assertIsNone(record["duplicate_group"])
+        self.assertEqual(record["validation"], {"status": "flagged",
+                                                "flags": ["curated_grade_excludes_linked_chapter"]})
+
+    def test_a_detected_language_is_recorded_with_its_source(self):
+        looma = self.record(item=dict(GENE_GUIDE, lang=None), lang="en", lang_source="detected_script")["looma"]
+        self.assertEqual((looma["lang"], looma["lang_source"], looma["lang_raw"]), ("en", "detected_script", None))
+
+    def test_a_chapter_edition_is_the_language_source(self):
+        looma = self.record(item=CHAPTER, lang="np", subject_by_prefix=SUBJECTS)["looma"]
+        self.assertEqual((looma["lang"], looma["lang_source"], looma["lang_raw"]), ("np", "edition", "en"))
+
+
+class ValidationTest(unittest.TestCase):  # problem 7: machine checks, kept apart from the human "checked" flag
+    def record(self, **fields):
+        base = {"text": "Some text", "text_method": "text_layer", "cleaning": {}, "looma": {"issues": []}}
+        base.update(fields)
+        return base
+
+    def test_a_clean_page_passes(self):
+        self.assertEqual(page_validation(self.record()), {"status": "passed", "flags": []})
+
+    def test_text_problems_are_flagged(self):
+        emptied = self.record(text="", cleaning={"low_devanagari": {"letters": 120, "devanagari_share": 0.1}})
+        self.assertEqual(page_validation(emptied)["flags"], ["empty_text", "low_devanagari"])
+        scraps = self.record(text="", cleaning={"ocr_fragments": {"lines": 30, "short_lines": 20}})
+        self.assertEqual(page_validation(scraps)["flags"], ["empty_text", "ocr_fragments"])
+
+    def test_metadata_issues_are_flagged_too(self):
+        flags = page_validation(self.record(looma={"issues": ["lang_missing"]}))["flags"]
+        self.assertEqual(flags, ["lang_missing"])
 
 
 if __name__ == "__main__":

@@ -176,6 +176,22 @@ class PdfChunkTest(ChunkCase):
         m = self.chain().invoke(item)[0].metadata
         self.assertEqual((m["checked"], m["review_status"]), (False, "unreviewed"))
 
+    def test_grade_set_subjects_duplicates_and_flags_reach_the_chunk(self):
+        item = pdf_item([(1, "It has many"), (2, "parts inside.")])
+        item.rows[0]["looma"].update(grades=[8, 10], subjects=["science"], subject_source="linked_chapters",
+                                     lang_source="activity")
+        item.rows[0].update(duplicate_group="dup:en:a", validation={"status": "flagged", "flags": ["ocr_text"]})
+        item.rows[1].update(validation={"status": "flagged", "flags": ["lang_missing", "ocr_text"]})
+        m = self.chain().invoke(item)[0].metadata
+        self.assertEqual((m["grades"], m["subjects"], m["subject_source"], m["lang_source"], m["duplicate_group"]),
+                         ([8, 10], ["science"], "linked_chapters", "activity", "dup:en:a"))
+        self.assertEqual(m["validation_flags"], ["lang_missing", "ocr_text"])
+
+    def test_rows_from_before_the_grade_set_get_it_from_the_range(self):
+        m = self.chain().invoke(pdf_item([(77, "Cells divide.")]))[0].metadata
+        self.assertEqual((m["grades"], m["subjects"], m["duplicate_group"], m["validation_flags"]),
+                         ([10], [], None, []))
+
 
 class PieceSizeTest(unittest.TestCase):
     class TrailingSpaceCounter:

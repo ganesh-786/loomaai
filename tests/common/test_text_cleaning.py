@@ -9,7 +9,7 @@ import unittest
 
 from appai.common.text_cleaning import (clean_text_layer_pages, clean_transcript_text, join_line_break_hyphens,
                                         low_devanagari, normalize_unicode, ocr_fragments, remove_running_lines,
-                                        tidy_whitespace)
+                                        script_language, tidy_whitespace)
 
 FOOTER = "Science and Technology, Grade 10"
 
@@ -328,6 +328,19 @@ class CleanTranscriptTextTest(unittest.TestCase):  # M1-M9
     def test_multiplication_sign_and_devanagari_survive(self):
         text, _ = clean_transcript_text("46 (2×23) chromosomes; वंशानुक्रम")
         self.assertEqual(text, "46 (2×23) chromosomes; वंशानुक्रम")
+
+
+class ScriptLanguageTest(unittest.TestCase):  # problem 2: a PDF with no lang gets one from its script, marked detected
+    def test_devanagari_text_is_nepali_and_latin_text_is_english(self):
+        self.assertEqual(script_language("नेपालको भूगोल र जनजीवन " * 8), "np")
+        self.assertEqual(script_language("Buoyancy is the upward force of a fluid. " * 4), "en")
+
+    def test_nepali_prose_with_english_terms_is_nepali(self):
+        self.assertEqual(script_language("कोषमा डिएनए (DNA) हुन्छ । " * 10), "np")
+
+    def test_too_few_letters_is_not_judged(self):
+        self.assertIsNone(script_language("DNA 46 (2×23)"))
+        self.assertIsNone(script_language(""))
 
 
 if __name__ == "__main__":

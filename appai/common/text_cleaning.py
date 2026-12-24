@@ -40,6 +40,9 @@ Rules:
        p61, p68, p108, p145; 10-29% Devanagari, all junk such as "bar jo\\nnape\\neea ae Age") were indexed and led
        0.8-7.2% of top-10 PDF results. C5 misses them because their lines are long. The other 598 Nepali pages
        read 40% or more Devanagari.
+    Language detection (script_language(), not a cleaning rule): a PDF whose activity has no lang is "np" when at
+       least half its letters are Devanagari, else "en". Added 2026-12-24 for Buoyancy_Basics_Guide_en.pdf (lang None,
+       5 records in the Phase 2 ingest); the ingest records the result as detected, never as curated.
     M1 [Figure N: caption] -> "Figure N caption"   M2 [Figure text: a; b] -> "a; b"
     M3 [Callouts: ...], [Screenshot text: ...] -> their words
     M4 [Table] rows [End table] -> rows with cells joined by "; ", empty cells dropped
@@ -76,6 +79,7 @@ FRAGMENT_SHARE = 0.5     # C5: the share of scrap lines that makes the page scra
 SCRIPT_MIN_LETTERS = 100      # C6: fewer letters (a figure page of Latin labels such as "DNA") is not judged
 DEVANAGARI_MIN_SHARE = 0.4    # C6: a Nepali page under this share of Devanagari letters is junk (gate I2 flag)
 DEVANAGARI = ("ऀ", "ॿ")  # C6: the Devanagari Unicode block, first and last code point
+SCRIPT_NEPALI_SHARE = 0.5     # a page whose letters are at least half Devanagari is Nepali (language detection)
 
 TABLE_BLOCK = re.compile(r"\[Table\][ \t]*\n(.*?)\n?[ \t]*\[End table\]", re.S)
 CONCEPT_MAP_BLOCK = re.compile(r"\[Concept map\][ \t]*\n?(.*?)\n?[ \t]*\[End concept map\]", re.S)
@@ -139,6 +143,22 @@ def low_devanagari(text: str) -> dict | None:
         return None
     share = sum(1 for c in letters if DEVANAGARI[0] <= c <= DEVANAGARI[1]) / len(letters)
     return {"letters": len(letters), "devanagari_share": round(share, 3)} if share < DEVANAGARI_MIN_SHARE else None
+
+
+def script_language(text: str) -> str | None:
+    """The language a text's script says, for a PDF whose activity has no lang (Phase 2 Req 1, problem 2).
+
+    Letters are counted as in low_devanagari(). Looma's content is English or Nepali, so Latin script means "en".
+
+    Returns:
+        "np" when at least SCRIPT_NEPALI_SHARE of the letters are Devanagari, "en" otherwise, or None when the text
+        has fewer than SCRIPT_MIN_LETTERS letters (too little to judge).
+    """
+    letters = [c for c in text if c.isalpha() or unicodedata.category(c) in ("Mn", "Mc")]
+    if len(letters) < SCRIPT_MIN_LETTERS:
+        return None
+    share = sum(1 for c in letters if DEVANAGARI[0] <= c <= DEVANAGARI[1]) / len(letters)
+    return "np" if share >= SCRIPT_NEPALI_SHARE else "en"
 
 
 def _letter_words(line: str) -> list[str]:
