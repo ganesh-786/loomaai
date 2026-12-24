@@ -3,12 +3,14 @@
 For developers who build Looma's search index. After reading this, you can run the page-level PDF ingest, read its
 output, and tell why a page or an item was skipped.
 
-Last verified: 2026-11-27 at 92c1136a
+Last verified: 2026-12-24 at 2f79602c, by running the unit tests and the 10S04 pilot integration test (results in
+[testing.md](testing.md#latest-results)).
 
 ## What it does
 
 `python -m appai.cli.ingest_pdfs` reads Looma PDFs page by page and writes one JSON record per page. It covers
-textbook chapters (their English page range), `pdf` activities and `worksheet` activities. It runs on the build
+textbook chapters (the page range of each requested language edition), `pdf` activities and `worksheet`
+activities. It runs on the build
 plane only; the Looma Box never runs it.
 
 ```text
@@ -76,6 +78,7 @@ Box numbers.
 | `--activity-id` | n/a | none | An `activities._id`. Repeatable. |
 | `--all` | n/a | off | Every chapter, `pdf` and `worksheet` activity. |
 | `--content-dir` | `CONTENT_DIR` | none (required) | Local copy of Looma's content folder. |
+| `--lang` | n/a | `en` | Editions to read: `en`, `np` or both. See below. |
 | `--transcripts` | n/a | none | A transcript run folder. Repeatable. |
 | `--allow-unreviewed` | `TRANSCRIPTS_ALLOW_UNREVIEWED=1` | off | Also use unreviewed transcripts. Rejected ones are never used. |
 | `--write` | n/a | off | Write `pages.jsonl` and `report.json`. Without it, nothing is written. |
@@ -85,8 +88,11 @@ Box numbers.
 | `--mongo-db` | `MONGO_DB` | `looma` | Database name. |
 | n/a | `CODE_COMMIT` | `unknown` | Commit recorded in the report. |
 
-You must choose items with `--ch-id`, `--activity-id` or `--all`. Only English is in scope: an item with
-`lang` other than `en`, `both` or unset is skipped with `language_not_in_scope`.
+You must choose items with `--ch-id`, `--activity-id` or `--all`. A chapter is read once per requested edition
+(English: `textbooks.fn`, `chapters.pn`/`len`; Nepali: `textbooks.nfn`, `chapters.npn`/`nlen`). A `pdf` or
+`worksheet` is read when its own `lang` is requested; `both` and an unset `lang` count as English. An item with an
+unset `lang` gets the language of its script (`looma.lang_source` = `detected_script`); if that language was not
+requested, it is skipped with `language_not_in_scope` and detail `detected np`.
 
 Exit codes: `0` done; `1` done, but some items failed (see `report.json` `items`); `2` a setting is wrong or MongoDB
 can't be reached.
@@ -95,7 +101,8 @@ can't be reached.
 
 | Item | File | Pages |
 |---|---|---|
-| Chapter | `textbooks.fp` + `textbooks.fn` (the English textbook) | `chapters.pn` to `chapters.pn + chapters.len - 1` |
+| Chapter, English | `textbooks.fp` + `textbooks.fn` | `chapters.pn` to `chapters.pn + chapters.len - 1` |
+| Chapter, Nepali | `textbooks.fp` + `textbooks.nfn` | `chapters.npn` to `chapters.npn + chapters.nlen - 1` |
 | `pdf`, `worksheet` | `activities.fp` + `activities.fn` (default folder `../content/pdfs/`) | every page |
 
 Paths that point outside the content folder are refused (`path_outside_content_dir`).
@@ -123,15 +130,20 @@ When no transcript is used, the record says why in `fallback_reason`: `no_transc
 | `schema`, `run_id` | Record format and the run that made it. |
 | `record_id` | `<item id>:<lang>:p<PDF page>`. |
 | `source` | `collection`, `item_id`, `ft`, `file` (relative to the content folder), `file_sha256`, `pdf_page` (1-based), `printed_page` and `printed_page_source`. |
-| `looma` | `ch_id` (list), `dn`, `ndn`, `lang`, `subject` (`key1`-`key4`) and `grade` (`lo`, `hi`, `source`, `raw`, `conflict`). See [Looma metadata](#looma-metadata). |
+| `looma` | `ch_id` (list), `dn`, `ndn`, `lang`, `subject` (`key1`-`key4`) and `grade` (`lo`, `hi`, `source`, `raw`, `conflict`), as stored; then the derived `linked_chapter_grades`, `grades`, `grades_source`, `subjects`, `subject_source`, `lang_source`, `lang_raw` and `issues`. See [Looma metadata](#looma-metadata). |
 | `text` | The cleaned page text. |
 | `text_method` | `transcript` or `text_layer`. |
 | `fallback_reason` | Why the text layer was used, or `null`. |
 | `transcript` | `run`, `model`, `review_status`, `line` of the transcript used, or `null`. |
 | `review_status` | `approved`, `unreviewed` or `unchecked` (text layer). |
 | `checked` | `true` only for an approved transcript. |
-| `cleaning` | Text layer: `lines_removed`, `hyphens_joined`, `hyphens_kept`. Transcript: `markers`, a count per marker type. |
+| `cleaning` | Text layer: `lines_removed`, `hyphens_joined`, `hyphens_kept`, and `ocr_fragments` (C5) or `low_devanagari` (C6) when a rule emptied the layer. Transcript: `markers`, a count per marker type. |
 | `quality` | `chars` and `words` of `text`. |
+| `duplicate_group` | `dup:<lang>:<item id>` shared by items of one language with nearly the same text, or `null`. Nothing is dropped; search can collapse a group. |
+| `validation` | Machine checks: `status` (`passed` or `flagged`) and `flags` (`empty_text`, `ocr_fragments`, `low_devanagari`, and the `looma.issues` codes). Not a person's review: that is `checked`. |
+
+The schema stays `looma.pdf_page/1`: the fields added on 2026-12-24 are additive, and the chunker reads rows with
+and without them.
 
 ## Run report (`report.json`)
 
@@ -141,7 +153,10 @@ runs over the same input), one entry per item with its status, reason, grade sou
 counts of grade and printed-page sources, every removed line (`removed_lines`:
 item, PDF page, line, rule), every line-break hyphen decision (`hyphens`), counts of markers, removed lines and
 hyphens, the pages left with no text (`empty_pages`), duration and peak memory (dev-machine numbers, not Box
-numbers).
+numbers). Since 2026-12-24 it also holds the duplicate thresholds and pairs (`duplicate_rules`, `duplicate_pairs`),
+one entry per item and language with curation issues (`metadata_issues`), textbook prefixes left out of the subject
+map (`subject_map_problems`), and counts of `validation` status and flags, `item_issues` (per item), `lang_source`,
+`subject_source` and `duplicate_groups`.
 
 ## Cleaning
 
@@ -182,7 +197,7 @@ Fields copied as stored (read only):
 |---|---|---|
 | `looma.ch_id` | chapter: its `ID`; other items: `activities.ch_id` | a string or an array in MongoDB; always a de-duplicated list here |
 | `looma.dn`, `looma.ndn` | `activities.dn`, `activities.ndn` | English and Nepali titles |
-| `looma.lang` | `activities.lang` | `en` for a chapter, because only its English textbook pages are read |
+| `looma.lang` | a chapter's edition; `activities.lang` otherwise | for a `pdf`/`worksheet` with no `lang`, the language of its script (see `lang_source`) |
 | `looma.subject` | `activities.key1`-`key4` | as stored |
 
 Grade (`looma.grade`), first rule that applies:
@@ -206,6 +221,17 @@ Printed page (`source.printed_page`), first that applies:
 | `none` | No reliable number. |
 
 Links keep using `pdf_page`, because Looma's viewer opens a chapter at `chapters.pn`, a PDF page.
+
+Derived fields (added 2026-12-24 for Phase 2 Requirement 1). Each sits next to the curated field it complements and
+never replaces it; nothing is written to MongoDB:
+
+| Record field | Rule | Why |
+|---|---|---|
+| `looma.linked_chapter_grades` | grades of the chapters in `ch_id` | evidence for the next row |
+| `looma.grades`, `grades_source` | the `grade` range plus any linked chapter grade outside it (only the linked grades when `grade` came from `linked_chapters`) | 11 PhET guides linked to Grade 10 chapters store `cl_lo`/`cl_hi` such as 7-7 or 8-8; a grade-10 filter on the range alone would hide them |
+| `looma.subjects`, `subject_source` | `textbooks.subject` of the chapter id's prefix (`10S` of `10S04`); for other items, of its linked chapters | `key1`-`key4` are empty on 182 chapter pages and say `Math` on 10S08 |
+| `looma.lang_source`, `lang_raw` | `edition`, `activity` or `detected_script`, and the stored `lang` | a detected language is never mistaken for a curated one |
+| `looma.issues` | `grade_key_conflict`, `grade_missing`, `curated_grade_excludes_linked_chapter`, `lang_missing`, `subject_keys_empty`, `subject_missing`, `chapter_key1_differs_from_textbook_subject` | curation problems to report to the content team, listed per item in `report.json` `metadata_issues` |
 
 Checked on 2026-11-27 with chapter 10S04 and its 2 linked PDFs:
 
