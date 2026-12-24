@@ -136,6 +136,10 @@ make translate-captions
 
 Reads textbook chapters and PDF activities page by page from a local content folder and writes one JSON record per page. It writes nothing to MongoDB or Qdrant. See [docs/pdf-ingest.md](docs/pdf-ingest.md).
 
+#### Turn Looma Resources into Clean Text
+
+Downloads a chosen list of Looma resources, such as videos with captions, and writes their clean text and metadata as one dataset. It reads MongoDB and writes local files only. See [docs/resource-pipeline.md](docs/resource-pipeline.md).
+
 #### Chunk PDF Pages and Video Captions
 
 Splits extracted PDF pages and video captions into chunks that fit the embedding model. It reads and writes local files only. See [docs/chunk-index-pipeline.md](docs/chunk-index-pipeline.md).
