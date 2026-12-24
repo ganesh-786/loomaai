@@ -174,7 +174,12 @@ class PilotIngestTest(unittest.TestCase):
                 self.assertEqual(record["schema"], "looma.pdf_page/1")
                 self.assertEqual(set(record["source"]), {"collection", "item_id", "ft", "file", "file_sha256",
                                                          "pdf_page", "printed_page", "printed_page_source"})
-                self.assertEqual(set(record["looma"]), {"ch_id", "dn", "ndn", "lang", "subject", "grade"})
+                # Phase 2 Req 1 (2026-12-24) added derived fields next to the curated ones; the schema stays /1
+                # because the change is additive and chunk_sources reads rows with or without them.
+                self.assertEqual(set(record["looma"]), {"ch_id", "dn", "ndn", "lang", "subject", "grade",
+                                                        "linked_chapter_grades", "grades", "grades_source", "subjects",
+                                                        "subject_source", "lang_source", "lang_raw", "issues"})
+                self.assertLessEqual({"duplicate_group", "validation"}, set(record))
                 self.assertRegex(record["source"]["file_sha256"], r"^[0-9a-f]{64}$")
                 self.assertIn(record["review_status"], ("unchecked", "unreviewed", "approved"))
 

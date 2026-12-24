@@ -2,7 +2,7 @@
 
 For developers changing loomaai: how to run the tests and the golden-set evaluation, and the latest results.
 
-Last verified: 2026-12-24: tests run on `e8b167ef` (see "Latest results")
+Last verified: 2026-12-24: tests run on `2f79602c` (see "Latest results")
 
 ## Unit tests
 The tests use Python's `unittest` (no extra package) and need no MongoDB, Qdrant or network. They live in `tests/`.
@@ -63,6 +63,7 @@ In rows before 2026-12-07, "Passed" is unittest's "Ran" count, which includes sk
 
 | Date | Commit | Command | Passed | Failed | Skipped | Notes |
 |---|---|---|---|---|---|---|
+| 2026-12-24 | `2f79602c` (`feat/p5-24-ingest-derived-metadata`): grade set, subjects, detected language, curation issues, validation flags, duplicate groups | same two commands as the row below | 207 (ran 226); integration 17 | 0; 0 | 19; 0 | 36 new tests: `test_near_duplicates.py` 9, `test_page_metadata.py` 18, `test_ingest_pdfs.py` 4, `test_text_cleaning.py` 3, `test_chunking.py` 2. The integration test's C1 field list now includes the derived `looma` fields and `duplicate_group` and `validation`; 17 of 17 passed. Same 19 skips as below. |
 | 2026-12-24 | `e8b167ef` (`chore/p5-23-ingest-tests`): the 14 PDF ingest and chunk test files from fork PR #28 (`27709f15`), unchanged | `python -m unittest discover -s tests -t .` (image command above, `--network none`, repo read-only); then `tests.integration.test_ingest_pilot` with the command in its docstring (`INTEGRATION=1`, local looma-db, read only) | 171 (ran 190); integration 17 | 0; 0 | 19; 0 | the 19 skips are the integration tests without `INTEGRATION=1` (17 ingest pilot, 2 chunk pilot, which also need `TOKENIZERS`). The ingest pilot then ran on its own and passed 17 of 17. The chunk pilot was not run (it needs the e5-small and mpnet pilot setup). |
 | 2026-12-10 | `fa2f3115` + uncommitted changes: word check and EmbeddingGemma 2 cutoff 0.72 (`feat/p5-21-retrieval-eval`) | `python -m unittest discover -s tests -t .` (image command above, `--network none`, repo read-only) | 756 (ran 803) | 1 | 46 | **1 failure, known cause:** `tests/common/test_chunk_embeddings.py` `test_candidates_have_no_cutoff_so_search_does_not_offer_them` still lists EmbeddingGemma 2 as a model without a cutoff; it now has 0.72 on purpose. Fix (drop it from that list) awaits approval. 5 new tests (`test_search_page.py` 4, `test_streamlit_app_gemma.py` 1) and 2 updated for the measured model; before the code, 13 checks failed. Integration: `test_search_page_eval` with `SEARCH_IT_MODELS=embeddinggemma-2-int8` passed (772 MiB, not Box numbers). Results: [experiment record](experiments/2026-12-10-gemma-min-score.md) |
 | 2026-12-08 | `11cb3f30` + uncommitted changes: HitRate, Precision, Recall and F1 at 5 and 10 with 95% intervals (`test/p5-18-retrieval-metrics`) | `python -m unittest discover -s tests -t .` (image command above, `--network none`, repo mounted read-only) | 449 | 0 | 37 | baseline on `11cb3f30` before the change: 434 / 0 / 37 (the 3 box-fit test files left out: their code is not on this branch). 15 new tests (`test_rank_metrics.py` 12, `test_eval_golden.py` 3) and 4 new checks in the whole-run test. Before the code, the 2 modules gave 52 run, 16 errors: `precision_at_k`, `f1_at_k`, `mean_ci` missing; `hitrate@5` / `precision@5` keys and the new table missing. No labelled run: labels not graded yet |

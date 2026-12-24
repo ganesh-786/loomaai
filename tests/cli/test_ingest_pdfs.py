@@ -298,5 +298,88 @@ class IngestNepaliTest(unittest.TestCase):
         self.assertEqual((report["counts"]["low_devanagari_pages"], report["low_devanagari_pages"]), (0, []))
 
 
+# 25 distinct words: pages 1 and 3 of the plants guide hold all of them in different lines, so none becomes a
+# running line; page 2 is a picture with no text layer.
+VOCAB = ("photosynthesis chlorophyll sunlight carbon dioxide oxygen glucose leaves stomata energy plants water roots "
+         "stems flowers seeds pollen insects animals forest rivers mountains valleys clouds weather").split()
+PLANTS = {"_id": ObjectId("000000000000000000000004"), "ft": "pdf", "fp": "../content/PhET/", "fn": "plants.pdf",
+          "dn": "Plants Guide", "cl_lo": 10, "cl_hi": 10, "lang": "en", "ch_id": ["10S04"], "key1": "Science"}
+
+
+def plants_pdf() -> bytes:
+    lines = [" ".join(VOCAB[n:n + 5]) for n in range(0, 25, 5)]
+    backwards = [" ".join(VOCAB[::-1][n:n + 5]) for n in range(0, 25, 5)]
+    return make_pdf([lines, [], backwards])
+
+
+class IngestFixesTest(unittest.TestCase):
+    """Phase 2 Requirement 1 fixes: grade set (1), language (2), subject (5), duplicates (4), validation (7)."""
+
+    def setUp(self):
+        self.content = temp_dir(self)
+        self.out = temp_dir(self)
+        self.plants = plants_pdf()
+        write_file(self.content, "PhET/plants.pdf", self.plants)
+        write_file(self.content, "PhET/guide.pdf", guide_pdf())
+        write_file(self.content, "textbooks/Class10/Science/Science_10_0016.pdf", textbook_pdf())
+        self.db = FakeDb(activities=[CHAPTER_ITEM, GUIDE, PLANTS], chapters=[CHAPTER_ROW],
+                         textbooks=[dict(TEXTBOOK, subject="science")])
+
+    def run_cli(self, *extra: str, db: FakeDb | None = None) -> tuple[int, list[dict], dict]:
+        argv = ["--content-dir", self.content, "--out", self.out, "--run-id", "fix-test", "--write", *extra]
+        code = ingest_pdfs.run(ingest_pdfs.parse_args(argv), db or self.db)
+        folder = os.path.join(self.out, "fix-test")
+        with open(os.path.join(folder, "pages.jsonl"), encoding="utf-8") as handle:
+            records = [json.loads(line) for line in handle]
+        with open(os.path.join(folder, "report.json"), encoding="utf-8") as handle:
+            return code, records, json.load(handle)
+
+    def test_an_empty_page_is_flagged(self):
+        _, records, report = self.run_cli("--activity-id", str(PLANTS["_id"]))
+        picture = records[1]
+        self.assertEqual(picture["text"], "")
+        self.assertEqual(picture["validation"], {"status": "flagged", "flags": ["empty_text"]})
+        self.assertEqual(report["counts"]["validation"], {"passed": 2, "flagged": 1})
+
+    def test_grade_set_and_subjects_are_added_and_the_curation_issue_reported(self):
+        _, records, report = self.run_cli("--ch-id", "10S04", "--linked")
+        chapter = [r for r in records if r["source"]["ft"] == "chapter"][0]["looma"]
+        guide = [r for r in records if r["source"]["item_id"] == str(GUIDE["_id"])][0]["looma"]
+        self.assertEqual((chapter["subjects"], chapter["subject_source"], chapter["grades"]),
+                         (["science"], "chapter_id", [10]))
+        self.assertEqual((guide["grade"]["lo"], guide["grade"]["hi"], guide["grades"]), (9, 10, [8, 9, 10]))
+        # GUIDE has no key1-key4 in the fixture, so that is reported too; its subject still comes from 10S04.
+        expected = ["curated_grade_excludes_linked_chapter", "subject_keys_empty"]
+        self.assertEqual((guide["subjects"], guide["issues"]), (["science"], expected))
+        issues = {i["item_id"]: i for i in report["metadata_issues"]}
+        self.assertEqual((issues[str(GUIDE["_id"])]["issues"], list(issues)), (expected, [str(GUIDE["_id"])]))
+        self.assertEqual(issues[str(GUIDE["_id"])]["linked_chapter_grades"], [8, 10])
+        self.assertEqual(report["counts"]["item_issues"], {"curated_grade_excludes_linked_chapter": 1,
+                                                           "subject_keys_empty": 1})
+
+    def test_a_pdf_without_lang_gets_the_language_of_its_script(self):
+        item = dict(PLANTS, lang=None)
+        _, records, report = self.run_cli("--activity-id", str(PLANTS["_id"]),
+                                          db=FakeDb(activities=[item], chapters=[CHAPTER_ROW], textbooks=[TEXTBOOK]))
+        looma = records[0]["looma"]
+        self.assertEqual((looma["lang"], looma["lang_source"], looma["lang_raw"]), ("en", "detected_script", None))
+        self.assertEqual(records[0]["record_id"], str(PLANTS["_id"]) + ":en:p1")
+        self.assertIn("lang_missing", looma["issues"])
+        self.assertEqual(report["counts"]["lang_source"], {"detected_script": 3})
+
+    def test_identical_pdfs_share_a_duplicate_group(self):
+        write_file(self.content, "PhET/guide_copy.pdf", guide_pdf())
+        copy_item = dict(GUIDE, _id=ObjectId("000000000000000000000005"), fn="guide_copy.pdf")
+        db = FakeDb(activities=[GUIDE, copy_item, PLANTS], chapters=[CHAPTER_ROW], textbooks=[TEXTBOOK])
+        _, records, report = self.run_cli("--activity-id", str(GUIDE["_id"]), "--activity-id", str(copy_item["_id"]),
+                                          "--activity-id", str(PLANTS["_id"]), db=db)
+        groups = {r["source"]["item_id"]: r["duplicate_group"] for r in records}
+        self.assertEqual(groups, {str(GUIDE["_id"]): "dup:en:" + str(copy_item["_id"]),
+                                  str(copy_item["_id"]): "dup:en:" + str(copy_item["_id"]),
+                                  str(PLANTS["_id"]): None})
+        pair = report["duplicate_pairs"][0]
+        self.assertEqual((pair["jaccard"], pair["containment"], report["counts"]["duplicate_groups"]), (1.0, 1.0, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

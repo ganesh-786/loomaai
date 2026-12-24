@@ -6,6 +6,12 @@ ids, title, subject keys, language, grade with the source of that grade).
 Why: every search result must be traceable to its source and to whether a person checked its text; the team
 plan says "only checked pieces are indexed". Looma's grade fields are messy (BOM-prefixed keys, strings,
 0/0), so the grade used here records how it was found and keeps the raw values.
+Phase 2 Requirement 1 (2026-12-24) adds derived fields next to the curated ones, each with its source, and never
+changes a curated value: "grades" (the curated range plus linked chapters' grades: 11 PhET guides linked to
+Grade 10 chapters say 6-8 or 7-7), "subjects" (from the textbook of the chapter id, because key1-key4 are empty on
+182 chapter pages and say "Math" on 10S08), "lang_source"/"lang_raw" (a detected language is marked so),
+"issues" (curation problems to report to the content team) and "validation" (machine checks, separate from the
+human "checked" flag).
 How: imported by appai/cli/ingest_pdfs.py; no command of its own.
 Inputs: the activity document, its payload() and the per-page extraction results.
 Outputs: plain dicts, written as JSON lines by the CLI.
@@ -32,6 +38,9 @@ CONSTANT_NUMBER_SHARE = 0.5            # a number on half the footer lines is fo
 # get offset 4 and 15 get none; 0 wrong.
 MIN_PRINTED_SHARE = 0.5
 FOOTER_NUMBER = re.compile(r"(?<!\d)(\d{1,3})(?!\d)")
+# Grade and subject part of a chapter id ("10S" of "10S04", "5SS" of "5SS07.03"); it equals textbooks.prefix.
+CHAPTER_PREFIX = re.compile(r"(\d{1,2}[A-Za-z]+)\d{2}")
+TEXT_LAYER_RULES = ("ocr_fragments", "low_devanagari")  # C5/C6 hits recorded in a text-layer page's cleaning
 
 
 def parse_grade(value) -> int | None:
@@ -92,6 +101,127 @@ def item_grade(item: dict) -> dict:
     return {"lo": None, "hi": None, "source": "none", "raw": raw, "conflict": conflict}
 
 
+def item_grades(item: dict, grade: dict) -> dict:
+    """The grades an item serves: its grade range plus any linked chapter grade outside it (problem 1).
+
+    The curated range is kept as stored in item_grade(); this set is what a grade filter should use. When the grade
+    itself came from linked chapters, the set is those chapters' grades, not the range between them.
+
+    Args:
+        item: the activity document.
+        grade: item_grade(item).
+
+    Returns:
+        {"grades": sorted grades, "linked": sorted linked chapter grades, "sources": what contributed, in order}.
+    """
+    linked = sorted({g for g in map(chapter_grade, normalize_ch_ids(item)) if g is not None})
+    if grade["source"] == "linked_chapters":
+        return {"grades": linked, "linked": linked, "sources": ["linked_chapters"]}
+    grades, sources = set(), []
+    if grade["lo"] is not None and grade["hi"] is not None:
+        grades.update(range(grade["lo"], grade["hi"] + 1))
+        sources.append(grade["source"])
+    if any(g not in grades for g in linked):
+        grades.update(linked)
+        sources.append("linked_chapters")
+    return {"grades": sorted(grades), "linked": linked, "sources": sources}
+
+
+def chapter_prefix(chapter_id) -> str | None:
+    """Textbook prefix of a chapter id ("10S" for "10S04"), or None for anything else."""
+    match = CHAPTER_PREFIX.match(chapter_id) if isinstance(chapter_id, str) else None
+    return match.group(1) if match else None
+
+
+def subject_map(textbooks) -> tuple[dict[str, str], list[dict]]:
+    """Maps textbooks.prefix to textbooks.subject (lower case) from textbook documents (read only).
+
+    A prefix with no subject or with two different subjects is left out and reported, never guessed.
+    (Local looma-db, 2026-12-24: 58 textbooks, every one with a subject, no prefix with two subjects.)
+
+    Returns:
+        ({prefix: subject}, [{"prefix", "reason": "no_subject" | "ambiguous", "subjects"}] sorted by prefix).
+    """
+    found: dict[str, set] = {}
+    for book in textbooks:
+        prefix = book.get("prefix")
+        if not isinstance(prefix, str) or not prefix:
+            continue
+        subjects = found.setdefault(prefix, set())
+        if isinstance(book.get("subject"), str) and book["subject"].strip():
+            subjects.add(book["subject"].strip().lower())
+    mapping, problems = {}, []
+    for prefix, subjects in sorted(found.items()):
+        if len(subjects) == 1:
+            mapping[prefix] = next(iter(subjects))
+        else:
+            problems.append({"prefix": prefix, "reason": "ambiguous" if subjects else "no_subject",
+                             "subjects": sorted(subjects)})
+    return mapping, problems
+
+
+def item_subjects(item: dict, subject_by_prefix: dict[str, str]) -> dict:
+    """Subjects of an item from its chapter ids' textbooks: a chapter's own, else its linked chapters' (problem 5).
+
+    Returns:
+        {"subjects": sorted subjects, "source": "chapter_id" | "linked_chapters" | "none"}.
+    """
+    prefixes = map(chapter_prefix, normalize_ch_ids(item))
+    subjects = sorted({subject_by_prefix[p] for p in prefixes if p in subject_by_prefix})
+    if not subjects:
+        return {"subjects": [], "source": "none"}
+    return {"subjects": subjects, "source": "chapter_id" if item.get("ft") == "chapter" else "linked_chapters"}
+
+
+def metadata_issues(item: dict, grade: dict, grades: dict, subjects: dict) -> list[str]:
+    """Curation problems of an item, for the content team; the record keeps working around them.
+
+    Codes: grade_key_conflict (cl_lo and its BOM twin disagree), grade_missing, curated_grade_excludes_linked_chapter,
+    lang_missing (a pdf/worksheet without lang), subject_keys_empty (key1-key4 all empty), subject_missing (no
+    textbook subject found), chapter_key1_differs_from_textbook_subject (a chapter only: PDFs use finer keys such
+    as "Physics", which are not errors).
+
+    Returns:
+        The codes, sorted.
+    """
+    issues = set()
+    if grade.get("conflict"):
+        issues.add("grade_key_conflict")
+    if grade["source"] == "none":
+        issues.add("grade_missing")
+    if grade["source"] == "activity_cl" and any(not grade["lo"] <= g <= grade["hi"] for g in grades["linked"]):
+        issues.add("curated_grade_excludes_linked_chapter")
+    is_chapter = item.get("ft") == "chapter"
+    if not is_chapter and not item.get("lang"):
+        issues.add("lang_missing")
+    if not any(isinstance(item.get(key), str) and item[key].strip() for key in SUBJECT_FIELDS):
+        issues.add("subject_keys_empty")
+    if not subjects["subjects"]:
+        issues.add("subject_missing")
+    key1 = item.get("key1")
+    if is_chapter and subjects["subjects"] and isinstance(key1, str) and key1.strip() \
+            and key1.strip().lower() not in subjects["subjects"]:
+        issues.add("chapter_key1_differs_from_textbook_subject")
+    return sorted(issues)
+
+
+def page_validation(record: dict) -> dict:
+    """Machine checks of one page record (problem 7). Says nothing about a person's review: that is "checked".
+
+    Flags: empty_text; ocr_fragments / low_devanagari (C5/C6 emptied the text layer); and the record's metadata
+    issues.
+
+    Returns:
+        {"status": "passed" | "flagged", "flags": sorted flags}.
+    """
+    flags = set(record.get("looma", {}).get("issues") or [])
+    if not record.get("text"):
+        flags.add("empty_text")
+    if record.get("text_method") == "text_layer":
+        flags.update(rule for rule in TEXT_LAYER_RULES if rule in (record.get("cleaning") or {}))
+    return {"status": "flagged" if flags else "passed", "flags": sorted(flags)}
+
+
 def printed_page_offset(removed_lines: list[dict], pdf_pages: list[int]) -> dict:
     """Votes for the offset between PDF page and printed page using numbers in removed footer lines.
 
@@ -149,7 +279,8 @@ def resolve_printed_page(pdf_page: int, transcript_printed: str | None, offset_v
 
 def build_page_record(*, run_id: str, item: dict, base: dict, lang: str | None, relative_path: str,
                       file_sha256: str, pdf_page: int, printed_page: tuple[int | None, str], text: str,
-                      fallback_reason: str | None, transcript, cleaning: dict) -> dict:
+                      fallback_reason: str | None, transcript, cleaning: dict, lang_source: str | None = None,
+                      subject_by_prefix: dict[str, str] | None = None) -> dict:
     """Builds one page record (schema looma.pdf_page/1).
 
     Args:
@@ -163,12 +294,20 @@ def build_page_record(*, run_id: str, item: dict, base: dict, lang: str | None, 
         fallback_reason: why the text layer was used instead of a transcript, or None.
         transcript: the TranscriptPage used, or None.
         cleaning: what the cleaning step did to this page.
+        lang_source: where lang came from ("edition", "activity", "detected_script", "none"); derived when None.
+        subject_by_prefix: subject_map() of the textbooks; None means no subject is known.
 
     Returns:
-        The record dict; "checked" is True only for an approved transcript.
+        The record dict; "checked" is True only for an approved transcript. "duplicate_group" is None here; the
+        ingest fills it after all pages of the run are read.
     """
     review_status = transcript.review_status if transcript else "unchecked"
-    return {
+    grade = item_grade(item)
+    grades = item_grades(item, grade)
+    subjects = item_subjects(item, subject_by_prefix or {})
+    if lang_source is None:
+        lang_source = "edition" if item.get("ft") == "chapter" else "activity" if lang else "none"
+    record = {
         "schema": SCHEMA,
         "run_id": run_id,
         "record_id": f"{base['source_id']}:{lang or 'unknown'}:p{pdf_page}",
@@ -176,7 +315,11 @@ def build_page_record(*, run_id: str, item: dict, base: dict, lang: str | None, 
                    "file": relative_path, "file_sha256": file_sha256, "pdf_page": pdf_page,
                    "printed_page": printed_page[0], "printed_page_source": printed_page[1]},
         "looma": {"ch_id": normalize_ch_ids(item), "dn": base.get("title"), "ndn": item.get("ndn"), "lang": lang,
-                  "subject": {field: item.get(field) for field in SUBJECT_FIELDS}, "grade": item_grade(item)},
+                  "subject": {field: item.get(field) for field in SUBJECT_FIELDS}, "grade": grade,
+                  "linked_chapter_grades": grades["linked"], "grades": grades["grades"],
+                  "grades_source": grades["sources"], "subjects": subjects["subjects"],
+                  "subject_source": subjects["source"], "lang_source": lang_source, "lang_raw": item.get("lang"),
+                  "issues": metadata_issues(item, grade, grades, subjects)},
         "text": text,
         "text_method": "transcript" if transcript else "text_layer",
         "fallback_reason": fallback_reason,
@@ -186,4 +329,7 @@ def build_page_record(*, run_id: str, item: dict, base: dict, lang: str | None, 
         "checked": review_status == "approved",
         "cleaning": cleaning,
         "quality": {"chars": len(text), "words": len(text.split())},
+        "duplicate_group": None,
     }
+    record["validation"] = page_validation(record)
+    return record
