@@ -3,8 +3,10 @@
 For developers who build Looma's search index. After reading this, you can run the page-level PDF ingest, read its
 output, and tell why a page or an item was skipped.
 
-Last verified: 2026-12-24 at 2f79602c, by running the unit tests and the 10S04 pilot integration test (results in
-[testing.md](testing.md#latest-results)).
+Last verified: 2026-12-24 at f1b2b3a4, by running the unit tests, the 10S04 pilot integration test and the Phase 2
+ingest described in
+[experiments/2026-12-24-ocr-fallback-nepali-textbooks.md](experiments/2026-12-24-ocr-fallback-nepali-textbooks.md)
+(same content hash as the run in that record).
 
 ## What it does
 
@@ -80,6 +82,7 @@ Box numbers.
 | `--content-dir` | `CONTENT_DIR` | none (required) | Local copy of Looma's content folder. |
 | `--lang` | n/a | `en` | Editions to read: `en`, `np` or both. See below. |
 | `--transcripts` | n/a | none | A transcript run folder. Repeatable. |
+| `--ocr` | n/a | none | An OCR run folder from `appai.cli.ocr_pages`. Repeatable. Used only where the text layer fails: see [OCR fallback](#ocr-fallback). |
 | `--allow-unreviewed` | `TRANSCRIPTS_ALLOW_UNREVIEWED=1` | off | Also use unreviewed transcripts. Rejected ones are never used. |
 | `--write` | n/a | off | Write `pages.jsonl` and `report.json`. Without it, nothing is written. |
 | `--out` | `INGEST_OUT_DIR` | `data/ingest` | Output root. |
@@ -132,15 +135,16 @@ When no transcript is used, the record says why in `fallback_reason`: `no_transc
 | `source` | `collection`, `item_id`, `ft`, `file` (relative to the content folder), `file_sha256`, `pdf_page` (1-based), `printed_page` and `printed_page_source`. |
 | `looma` | `ch_id` (list), `dn`, `ndn`, `lang`, `subject` (`key1`-`key4`) and `grade` (`lo`, `hi`, `source`, `raw`, `conflict`), as stored; then the derived `linked_chapter_grades`, `grades`, `grades_source`, `subjects`, `subject_source`, `lang_source`, `lang_raw` and `issues`. See [Looma metadata](#looma-metadata). |
 | `text` | The cleaned page text. |
-| `text_method` | `transcript` or `text_layer`. |
+| `text_method` | `transcript`, `text_layer` or `ocr` (OCR text used because the text layer failed). |
 | `fallback_reason` | Why the text layer was used, or `null`. |
 | `transcript` | `run`, `model`, `review_status`, `line` of the transcript used, or `null`. |
 | `review_status` | `approved`, `unreviewed` or `unchecked` (text layer). |
 | `checked` | `true` only for an approved transcript. |
-| `cleaning` | Text layer: `lines_removed`, `hyphens_joined`, `hyphens_kept`, and `ocr_fragments` (C5) or `low_devanagari` (C6) when a rule emptied the layer. Transcript: `markers`, a count per marker type. |
+| `cleaning` | Text layer: `lines_removed`, `hyphens_joined`, `hyphens_kept`, and `ocr_fragments` (C5) or `low_devanagari` (C6) when a rule emptied the layer. OCR text: also `ocr` (`lines_removed`, `garbage_lines_dropped`). Transcript: `markers`, a count per marker type. |
 | `quality` | `chars` and `words` of `text`. |
+| `text_check` | For a text-layer or OCR page in `en`/`np`: the [OCR fallback](#ocr-fallback) decision (`trigger`, `reason`, `used`, `variant`, the known-word stats of the layer and of each OCR variant, and `ocr_source` when OCR was used). `null` for a transcript page. |
 | `duplicate_group` | `dup:<lang>:<item id>` shared by items of one language with nearly the same text, or `null`. Nothing is dropped; search can collapse a group. |
-| `validation` | Machine checks: `status` (`passed` or `flagged`) and `flags` (`empty_text`, `ocr_fragments`, `low_devanagari`, and the `looma.issues` codes). Not a person's review: that is `checked`. |
+| `validation` | Machine checks: `status` (`passed` or `flagged`) and `flags` (`empty_text`, `ocr_fragments`, `low_devanagari`, `ocr_text`, `text_layer_garbage`, `text_layer_cut_off`, and the `looma.issues` codes). Not a person's review: that is `checked`. |
 
 The schema stays `looma.pdf_page/1`: the fields added on 2026-12-24 are additive, and the chunker reads rows with
 and without them.
@@ -153,10 +157,45 @@ runs over the same input), one entry per item with its status, reason, grade sou
 counts of grade and printed-page sources, every removed line (`removed_lines`:
 item, PDF page, line, rule), every line-break hyphen decision (`hyphens`), counts of markers, removed lines and
 hyphens, the pages left with no text (`empty_pages`), duration and peak memory (dev-machine numbers, not Box
-numbers). Since 2026-12-24 it also holds the duplicate thresholds and pairs (`duplicate_rules`, `duplicate_pairs`),
-one entry per item and language with curation issues (`metadata_issues`), textbook prefixes left out of the subject
-map (`subject_map_problems`), and counts of `validation` status and flags, `item_issues` (per item), `lang_source`,
+numbers). Since 2026-12-24 it also holds the OCR runs loaded and their problems (`ocr_runs`, `ocr_problems`), the
+fallback thresholds (`text_check_rules`), each lexicon's size and sha256 (`lexicons`), the duplicate thresholds and
+pairs (`duplicate_rules`, `duplicate_pairs`), one entry per item and language with curation issues
+(`metadata_issues`), textbook prefixes left out of the subject map (`subject_map_problems`), and counts of
+`text_check` reasons and triggers, `validation` status and flags, `item_issues` (per item), `lang_source`,
 `subject_source` and `duplicate_groups`.
+
+## OCR fallback
+
+The text layer stays the source of every page. OCR text replaces it only for a page whose layer fails, and only when
+the OCR text passes its own gates (`appai/common/ocr_text.py`; thresholds fixed before the first full run):
+
+```
+text layer --(empty | garbage | cut off?)--no--> keep the text layer        (reason text_layer_ok)
+     | yes
+     v
+OCR variants of the same file sha256 and page, cleaned like the layer (C1-C4, C2a/C2b for Nepali)
+     | drop OCR lines of 3+ words under 40% known; accept a variant with 20+ known words,
+     | known share >= 0.70, passing C5 (and C6 for Nepali)
+     v
+none accepted --> keep the layer (ocr_rejected)    no OCR --> keep the layer (no_ocr)
+accepted, but not more known words than a non-empty layer --> keep the layer (ocr_not_better)
+otherwise --> use the accepted variant with the most known words (ocr_used, text_method "ocr")
+```
+
+- **Known word:** 2+ letters and found on 2+ text-layer or transcript pages of the same language in the same run.
+  The lexicon is per language, so adding Nepali never changes an English decision.
+- **Triggers:** `empty` (no words), `garbage` (20+ words, known share under 0.60), `cut_off` (known words under
+  0.60x the best accepted OCR variant's).
+- **Known limit:** tables of proper names (10S06 p159, protected animals) score as `garbage`; their layer is kept, but
+  the page is flagged `text_layer_garbage` wrongly. Grey halftone print is not read by Tesseract at 150 dpi and
+  reads as noise at 300 dpi, so OCR text of such pages is incomplete (results in the experiment record).
+
+OCR runs come from `python -m appai.cli.ocr_pages` (needs the `tesseract` binary and its language data, for example in
+the `looma-pipeline:dev` image). It renders each chosen page in grayscale at each `--dpi` (default 300 and 150) and
+saves Tesseract's raw text, one row per page and resolution, with the engine version and traineddata sha256 in
+`report.json`. It is a dry run unless `--write`, refuses paths outside the content folder, never overwrites a run, and
+exits `0` done, `1` some pages failed (listed in the report), `2` bad request or Tesseract missing. Example and
+timings: [the experiment record](experiments/2026-12-24-ocr-fallback-nepali-textbooks.md).
 
 ## Cleaning
 

@@ -14,6 +14,7 @@ from unittest import mock
 from bson import ObjectId
 
 from appai.cli import ingest_pdfs
+from appai.common.ocr_text import OCR_SCHEMA
 from tests.support import FakeDb, WriteAttempted, make_pdf, temp_dir, write_file, write_transcript_run
 
 FOOTER = "Science and Technology, Grade 10"
@@ -298,8 +299,8 @@ class IngestNepaliTest(unittest.TestCase):
         self.assertEqual((report["counts"]["low_devanagari_pages"], report["low_devanagari_pages"]), (0, []))
 
 
-# 25 distinct words: pages 1 and 3 of the plants guide hold all of them in different lines, so none becomes a
-# running line; page 2 is a picture with no text layer.
+# 25 distinct words: pages 1 and 3 of the plants guide hold all of them in different lines, so they form the
+# English lexicon (a word on 2+ pages) without becoming a running line; page 2 is a picture with no text layer.
 VOCAB = ("photosynthesis chlorophyll sunlight carbon dioxide oxygen glucose leaves stomata energy plants water roots "
          "stems flowers seeds pollen insects animals forest rivers mountains valleys clouds weather").split()
 PLANTS = {"_id": ObjectId("000000000000000000000004"), "ft": "pdf", "fp": "../content/PhET/", "fn": "plants.pdf",
@@ -313,7 +314,7 @@ def plants_pdf() -> bytes:
 
 
 class IngestFixesTest(unittest.TestCase):
-    """Phase 2 Requirement 1 fixes: grade set (1), language (2), subject (5), duplicates (4), validation (7)."""
+    """Phase 2 Requirement 1 fixes: OCR fallback (6), grade set (1), language (2), subject (5), duplicates (4)."""
 
     def setUp(self):
         self.content = temp_dir(self)
@@ -334,10 +335,48 @@ class IngestFixesTest(unittest.TestCase):
         with open(os.path.join(folder, "report.json"), encoding="utf-8") as handle:
             return code, records, json.load(handle)
 
-    def test_an_empty_page_is_flagged(self):
+    def ocr_run(self) -> str:
+        sha = hashlib.sha256(self.plants).hexdigest()
+        folder = os.path.join(temp_dir(self), "ocr-test")
+        os.makedirs(folder)
+        header = {"schema": OCR_SCHEMA, "run_id": "ocr-test", "engine": {"name": "tesseract", "version": "5.5.0"},
+                  "inputs": [{"file": "PhET/plants.pdf", "sha256": sha}]}
+        row = {"file": "PhET/plants.pdf", "file_sha256": sha, "langs": "eng"}
+        rows = [dict(row, page=1, variant="300dpi", dpi=300, text="zz qq"),          # healthy page: never replaced
+                dict(row, page=2, variant="300dpi", dpi=300, text=" ".join(VOCAB)),  # 25 known words: used
+                dict(row, page=2, variant="150dpi", dpi=150, text=" ".join(VOCAB[:22])),
+                dict(row, page=3, variant="300dpi", dpi=300, file_sha256="0" * 64, text=" ".join(VOCAB))]
+        with open(os.path.join(folder, "report.json"), "w", encoding="utf-8") as handle:
+            json.dump(header, handle)
+        with open(os.path.join(folder, "pages.jsonl"), "w", encoding="utf-8") as handle:
+            handle.writelines(json.dumps(r) + "\n" for r in rows)
+        return folder
+
+    def test_ocr_fills_only_the_page_whose_text_layer_fails(self):
+        code, records, report = self.run_cli("--activity-id", str(PLANTS["_id"]), "--ocr", self.ocr_run())
+        self.assertEqual(code, 0)
+        first, picture, third = records
+        self.assertEqual((first["text_method"], first["text_check"]["reason"]), ("text_layer", "text_layer_ok"))
+        self.assertEqual(first["text"].split(), VOCAB)
+        self.assertEqual((picture["text"], picture["text_method"]), (" ".join(VOCAB), "ocr"))
+        check = picture["text_check"]
+        self.assertEqual((check["trigger"], check["used"], check["variant"], check["reason"]),
+                         ("empty", True, "300dpi", "ocr_used"))
+        self.assertEqual(check["ocr_source"], {"run": "ocr-test", "engine": {"name": "tesseract", "version": "5.5.0"},
+                                               "variant": "300dpi", "dpi": 300, "langs": "eng"})
+        self.assertEqual(check["ocr"]["150dpi"]["stats"]["known"], 22)
+        self.assertEqual((picture["checked"], picture["validation"]["flags"]), (False, ["ocr_text"]))
+        self.assertEqual(third["text_method"], "text_layer")  # its OCR row names another version of the file
+        self.assertEqual(report["counts"]["pages_by_method"], {"text_layer": 2, "ocr": 1})
+        self.assertEqual((report["empty_pages"], report["counts"]["empty_pages"]), ([], 0))
+        self.assertEqual([p["reason"] for p in report["ocr_problems"]], ["sha256_mismatch"])
+        self.assertEqual(report["counts"]["text_check"], {"text_layer_ok": 2, "ocr_used": 1})
+        self.assertEqual(report["lexicons"]["en"]["words"], 25)
+
+    def test_without_ocr_the_empty_page_stays_empty_and_flagged(self):
         _, records, report = self.run_cli("--activity-id", str(PLANTS["_id"]))
         picture = records[1]
-        self.assertEqual(picture["text"], "")
+        self.assertEqual((picture["text"], picture["text_check"]["reason"]), ("", "no_ocr"))
         self.assertEqual(picture["validation"], {"status": "flagged", "flags": ["empty_text"]})
         self.assertEqual(report["counts"]["validation"], {"passed": 2, "flagged": 1})
 

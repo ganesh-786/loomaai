@@ -208,8 +208,9 @@ def metadata_issues(item: dict, grade: dict, grades: dict, subjects: dict) -> li
 def page_validation(record: dict) -> dict:
     """Machine checks of one page record (problem 7). Says nothing about a person's review: that is "checked".
 
-    Flags: empty_text; ocr_fragments / low_devanagari (C5/C6 emptied the text layer); and the record's metadata
-    issues.
+    Flags: empty_text; ocr_fragments / low_devanagari (C5/C6 emptied the text layer and nothing replaced it);
+    ocr_text (machine OCR, unchecked); text_layer_garbage / text_layer_cut_off (the text layer failed a check and no
+    OCR text was accepted); and the record's metadata issues.
 
     Returns:
         {"status": "passed" | "flagged", "flags": sorted flags}.
@@ -219,6 +220,11 @@ def page_validation(record: dict) -> dict:
         flags.add("empty_text")
     if record.get("text_method") == "text_layer":
         flags.update(rule for rule in TEXT_LAYER_RULES if rule in (record.get("cleaning") or {}))
+        check = record.get("text_check") or {}
+        if check.get("trigger") not in (None, "empty") and not check.get("used"):
+            flags.add(f"text_layer_{check['trigger']}")
+    elif record.get("text_method") == "ocr":
+        flags.add("ocr_text")
     return {"status": "flagged" if flags else "passed", "flags": sorted(flags)}
 
 
@@ -298,8 +304,8 @@ def build_page_record(*, run_id: str, item: dict, base: dict, lang: str | None, 
         subject_by_prefix: subject_map() of the textbooks; None means no subject is known.
 
     Returns:
-        The record dict; "checked" is True only for an approved transcript. "duplicate_group" is None here; the
-        ingest fills it after all pages of the run are read.
+        The record dict; "checked" is True only for an approved transcript. "duplicate_group" and "text_check" are
+        None here; the ingest fills them after all pages of the run are read, then recomputes "validation".
     """
     review_status = transcript.review_status if transcript else "unchecked"
     grade = item_grade(item)
@@ -330,6 +336,7 @@ def build_page_record(*, run_id: str, item: dict, base: dict, lang: str | None, 
         "cleaning": cleaning,
         "quality": {"chars": len(text), "words": len(text.split())},
         "duplicate_group": None,
+        "text_check": None,
     }
     record["validation"] = page_validation(record)
     return record
