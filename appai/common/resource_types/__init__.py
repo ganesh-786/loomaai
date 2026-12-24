@@ -7,7 +7,9 @@ page.
 
 from .base import ResourceType
 from .video import VIDEO
+from .wikipedia import WIKIPEDIA
 
 RESOURCE_TYPES: dict[str, ResourceType] = {
     "video": VIDEO,
+    "wiki": WIKIPEDIA,
 }
