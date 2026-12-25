@@ -9,11 +9,13 @@ How: imported by appai/common/resource_types/<type>.py, appai/cli/fetch_resource
 Side effects: none.
 """
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..video_captions_metadata import LOOMA_FIELDS
 
+DOCUMENT_PREFIX = "mongo:"  # a source that is a document of the Looma database, "mongo:games/<id>", not a file
 BOM = "\ufeff"  # a few Looma records have a byte-order mark in their field names
 
 
@@ -27,7 +29,10 @@ class ResourceFailure(Exception):
 
 @dataclass(frozen=True)
 class Source:
-    """A file a resource may have: its path in Looma ("../content/...") and a label that names our copy ("en")."""
+    """A file a resource may have, and a label that names our copy ("en").
+
+    path is the file's path in Looma ("../content/...") or a document of its database (see document_source).
+    """
 
     path: str
     label: str
@@ -59,6 +64,26 @@ class ResourceType:
     sources: Callable[[dict], list[Source]]
     clean: Callable[[bytes, str], list[CleanText]]
     metadata: Callable[[dict], dict]
+
+
+def document_source(collection: str, document_id: str) -> Source:
+    """The source of a resource Looma keeps in its database, such as a game. Our copy is a .json file."""
+    return Source(f"{DOCUMENT_PREFIX}{collection}/{document_id}", collection)
+
+
+def read_json(data: bytes, path: str) -> dict:
+    """The JSON object in a file.
+
+    Raises:
+        ResourceFailure: "unreadable_file".
+    """
+    try:
+        value = json.loads(data.decode("utf-8-sig"))
+    except ValueError as error:  # bad JSON or bad UTF-8
+        raise ResourceFailure("unreadable_file", f"{path}: {error}") from error
+    if not isinstance(value, dict):
+        raise ResourceFailure("unreadable_file", f"{path}: not a JSON object")
+    return value
 
 
 def plain_record(doc: dict) -> dict:

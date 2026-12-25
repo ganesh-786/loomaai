@@ -2,7 +2,8 @@
 
 What: reads a resource list (CSV with a type and a Looma id per row), looks each id up in Looma's activities, downloads
 its files (which ones: the sources function of its type, appai/common/resource_types) and writes manifest.jsonl, one
-line per resource with its Looma record and its files. Types without a module yet are counted and left out.
+line per resource with its Looma record and its files. A game is not a file but a document in Looma's database; its copy
+is a .json file. Types without a module yet are counted and left out.
 Why: everyone can rebuild the same sample from one small list; the content files themselves don't belong in git.
 How (build plane only; the Looma Box never runs it):
     python -m appai.cli.fetch_resources --list eval/samples/phase2-resources.csv --out <new folder>      # dry run
@@ -39,7 +40,7 @@ from pymongo.errors import PyMongoError
 from ..common.activity import LOOMA_CONTENT_PREFIX
 from ..common.content_resolver import DEFAULT_CONTENT_URL, check_base_url
 from ..common.resource_types import RESOURCE_TYPES
-from ..common.resource_types.base import ResourceFailure, plain_record
+from ..common.resource_types.base import DOCUMENT_PREFIX, ResourceFailure, plain_record
 
 logger = logging.getLogger(__name__)
 
@@ -123,25 +124,40 @@ def content_url(base_url: str, path: str) -> str:
     return f"{base_url}/{quote(relative)}"
 
 
-def fetch_one(row: dict, record: dict | None, base_url: str, folder: str | None,
+def read_document(db, path: str) -> bytes | None:
+    """The database document of a "mongo:<collection>/<id>" path as JSON, or None when it doesn't exist.
+
+    Raises:
+        ResourceFailure: "bad_document_id".
+    """
+    collection, _, document_id = path.removeprefix(DOCUMENT_PREFIX).partition("/")
+    if not LOOMA_ID.fullmatch(document_id):
+        raise ResourceFailure("bad_document_id", path)
+    document = db[collection].find_one({"_id": ObjectId(document_id)})
+    return document and json.dumps(plain_record(document), ensure_ascii=False, indent=1, default=str).encode()
+
+
+def fetch_one(row: dict, record: dict | None, base_url: str, folder: str | None, db,
               get: Callable[[str], bytes | None]) -> dict:
     """Downloads one resource's files into folder and returns its manifest entry; with folder None, only checks it.
 
     Raises:
-        ResourceFailure: "not_in_looma", "wrong_type", "no_files", or see content_url and download.
+        ResourceFailure: "not_in_looma", "wrong_type", "no_files", or see content_url, download and read_document.
     """
     kind = RESOURCE_TYPES[row["type"]]
     if record is None:
         raise ResourceFailure("not_in_looma", row["id"])
     if not kind.accepts(record):
         raise ResourceFailure("wrong_type", f"{row['id']} is {record.get('ft')!r} in Looma, not a {row['type']}")
-    wanted = [(source, content_url(base_url, source.path)) for source in kind.sources(record)]
+    # A database document has no URL.
+    wanted = [(source, None if source.path.startswith(DOCUMENT_PREFIX) else content_url(base_url, source.path))
+              for source in kind.sources(record)]
     files, sources = [], []
     for source, url in wanted if folder else []:
-        data = get(url)
+        data = get(url) if url else read_document(db, source.path)
         if data is None:
             continue
-        file = f"{kind.folder}/{row['id']}.{source.label}{os.path.splitext(source.path)[1]}"
+        file = f"{kind.folder}/{row['id']}.{source.label}{os.path.splitext(source.path)[1] if url else '.json'}"
         with open(os.path.join(folder, file), "wb") as handle:
             handle.write(data)
         files.append(file)
@@ -171,7 +187,7 @@ def run(args: argparse.Namespace, db, get: Callable[[str], bytes | None] = downl
 
     def attempt(row: dict) -> dict | ResourceFailure:
         try:
-            return fetch_one(row, records.get(row["id"]), base_url, folder, get)
+            return fetch_one(row, records.get(row["id"]), base_url, folder, db, get)
         except ResourceFailure as failure:
             return failure
 
