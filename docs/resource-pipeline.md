@@ -41,6 +41,7 @@ Keep the sample folder outside git: only the list belongs in the repository.
 | `game` | each question with its right answer, or each matching pair. Not the wrong answers | one (language read from the text) |
 | `quiz` | each question with its right answer. Not the wrong answers | one (language read from the text) |
 | `lesson` | the text of its own slides. Not credits, notes for the teacher or the videos and pages it shows | one per language (Nepali is mostly an AI translation, see `translator`) |
+| `worksheet` | the printed text of the PDF, with broken Nepali letters repaired. A sheet that is only a picture fails with `needs_ocr` | one (language read from the text) |
 
 A type in the list without a module is counted as left out.
 
