@@ -7,6 +7,7 @@ page.
 
 from .base import ResourceType
 from .game import GAME
+from .lesson import LESSON
 from .quiz import QUIZ
 from .video import VIDEO
 from .wikipedia import WIKIPEDIA
@@ -16,4 +17,5 @@ RESOURCE_TYPES: dict[str, ResourceType] = {
     "wiki": WIKIPEDIA,
     "game": GAME,
     "quiz": QUIZ,
+    "lesson": LESSON,
 }
