@@ -333,6 +333,25 @@ class IngestNepaliTest(unittest.TestCase):
         self.assertEqual((report["counts"]["low_devanagari_pages"], report["low_devanagari_pages"]), (0, []))
 
 
+class SingleChapterFileTest(unittest.TestCase):
+    """A chapter whose whole book is absent is read from content/chapters/ (the maths chapters, 2026-12-26)."""
+
+    def test_only_the_chapter_file_is_read_and_printed_pages_are_still_found(self):
+        content, out = temp_dir(self), temp_dir(self)
+        chapter = make_pdf([[f"Heredity part {n}", f"{BODIES[n]}.", f"{FOOTER} {n + 72}"] for n in range(3)])
+        write_file(content, "chapters/Class10/Science/en/10S04.pdf", chapter)
+        db = FakeDb(activities=[CHAPTER_ITEM], chapters=[CHAPTER_ROW], textbooks=[TEXTBOOK])
+        code = ingest_pdfs.run(ingest_pdfs.parse_args(["--content-dir", content, "--out", out, "--run-id", "one",
+                                                       "--ch-id", "10S04", "--write"]), db)
+        with open(os.path.join(out, "one", "pages.jsonl"), encoding="utf-8") as handle:
+            records = [json.loads(line) for line in handle]
+        self.assertEqual(code, 0)
+        self.assertEqual({r["source"]["file"] for r in records}, {"chapters/Class10/Science/en/10S04.pdf"})
+        self.assertEqual([r["source"]["pdf_page"] for r in records], [1, 2, 3])  # pages of that file, for links
+        self.assertEqual([r["source"]["printed_page"] for r in records], [72, 73, 74])
+        self.assertTrue(all(FOOTER not in r["text"] for r in records))
+
+
 class ScannedPageTest(unittest.TestCase):
     """is_scanned_page: a page-size picture or Tesseract's invisible font; anything else is a digital page."""
 

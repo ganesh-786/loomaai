@@ -22,6 +22,7 @@ How (build plane only; the Looma Box never runs it):
     ocr_fragment_pages. A digital page with as many short lines (maths: "a)", "x = 5") keeps its text and is listed
     under short_line_pages_kept. A Nepali text-layer page under 40% Devanagari letters (rule C6, OCR in the wrong
     script) is emptied too, under low_devanagari_pages.
+    A chapter is read from its whole textbook, or from its single-chapter PDF (content/chapters/) without the book.
     Phase 2 Requirement 1 fixes (2026-12-24), after all pages are read:
     - OCR fallback (--ocr, runs of appai/cli/ocr_pages.py): the text layer stays the source of every page; a page's
       OCR text replaces it only when the layer is empty, garbage or cut off AND the OCR text passes its own gates

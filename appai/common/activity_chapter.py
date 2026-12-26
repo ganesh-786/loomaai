@@ -1,11 +1,12 @@
 import io
+import os
 import re
 
 from langchain_huggingface import HuggingFaceEmbeddings
 from pymongo.synchronous.database import Database
 
-from .activity import (Activity, PageSourceError, PdfPageSource, download_pdf, extract_text_from_pdf,
-                       parse_looma_int, resolve_content_path)
+from .activity import (Activity, PageSourceError, PdfPageSource, download_pdf, extract_page_texts,
+                       extract_text_from_pdf, parse_looma_int, resolve_content_path)
 
 
 # Pass one of textbook or mongo. If textbook is None then mongo must be provided and the function will look up the
@@ -71,12 +72,43 @@ class ChapterActivity(Activity):
     EDITIONS = {"en": ("fn", "pn", "len", "no_english_textbook"),
                 "np": ("nfn", "npn", "nlen", "no_nepali_textbook")}
 
+    # The end of a single-chapter file's name per edition, as Looma-II names them (js/looma-utilities.js, ch_idName).
+    CHAPTER_FILE_END = {"en": ".pdf", "np": "-nepali.pdf"}
+
+    def _chapter_file(self, textbook: dict, content_dir: str, lang: str, page_count: int) -> PdfPageSource | None:
+        """Finds the chapter's own PDF: textbooks/Class10/Math/ -> chapters/Class10/Math/en/10M02.pdf.
+
+        Returns:
+            The whole chapter file, or None when it isn't in the content folder.
+
+        Raises:
+            PageSourceError: "chapter_file_page_count" when its page count is not Looma's (an older or wrongly split
+                copy would lose pages or add foreign ones), or a reason of extract_page_texts.
+        """
+        book_root = "textbooks/"
+        if not textbook['fp'].startswith(book_root):  # an unknown layout: don't guess where the chapter file is
+            return None
+        relative_path = (f"chapters/{textbook['fp'].removeprefix(book_root)}{lang}/"
+                         f"{self.activity['ID']}{self.CHAPTER_FILE_END[lang]}")
+        path = resolve_content_path(content_dir, relative_path)
+        if not os.path.exists(path):
+            return None
+        with open(path, "rb") as handle:
+            found = len(extract_page_texts(handle.read()))
+        if found != page_count:
+            raise PageSourceError("chapter_file_page_count", f"{relative_path}: {found} pages, Looma has {page_count}")
+        return PdfPageSource(relative_path, path, 1, page_count)
+
     def page_source(self, mongo: Database, content_dir: str, lang: str = "en") -> PdfPageSource:
         """Locates this chapter's pages of one language edition inside its textbook PDF (PDF ingest, issue #2).
 
-        Reads the whole textbook from the local content folder instead of a split copy, so page numbers and
+        Reads the whole textbook from the local content folder when it is there, so page numbers and
         the file's sha256 match what Looma serves (its viewer opens the chapter at chapters.pn, or npn in Nepali).
         The page range uses the same arithmetic as split.py:79-81, including Skip's Feb 2025 len=0 skip.
+        Without the book, the chapter's own PDF is read instead (_chapter_file). Page numbers then count from that
+        file's first page, so file and page still open the right page. This lets a chapter be ingested without its
+        whole book (the maths chapters of the retrieval test, 2026-12-26). With neither, the book's path is returned
+        and opening it reports the missing file.
 
         Args:
             mongo: the looma database (read only: textbooks.find_one, chapters.find_one).
@@ -86,7 +118,8 @@ class ChapterActivity(Activity):
         Raises:
             ValueError: lang is not "en" or "np".
             PageSourceError: "textbook_not_found", "textbook_record_incomplete", "no_english_textbook",
-                "no_nepali_textbook", "chapter_not_found", "no_page_range" or "path_outside_content_dir".
+                "no_nepali_textbook", "chapter_not_found", "no_page_range", "path_outside_content_dir", or a
+                reason of _chapter_file.
         """
         if lang not in self.EDITIONS:
             raise ValueError(f"lang must be one of {', '.join(self.EDITIONS)}, not {lang!r}")
@@ -112,5 +145,9 @@ class ChapterActivity(Activity):
                                                    f"{count_field}={chapter.get(count_field)!r}")
 
         relative_path = textbook['fp'] + file_name
-        return PdfPageSource(relative_path, resolve_content_path(content_dir, relative_path),
-                             first_page, first_page + page_count - 1)
+        path = resolve_content_path(content_dir, relative_path)
+        if not os.path.exists(path):
+            chapter_file = self._chapter_file(textbook, content_dir, lang, page_count)
+            if chapter_file:
+                return chapter_file
+        return PdfPageSource(relative_path, path, first_page, first_page + page_count - 1)
