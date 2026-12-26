@@ -3,10 +3,10 @@
 For developers who build Looma's search index. After reading this, you can run the page-level PDF ingest, read its
 output, and tell why a page or an item was skipped.
 
-Last verified: 2026-12-24 at f1b2b3a4, by running the unit tests, the 10S04 pilot integration test and the Phase 2
-ingest described in
+Last verified: 2026-12-26 at 86cade9d, by running the unit tests, the 10S04 pilot integration test, the
+six maths chapters (299 pages with their 2 linked PDFs) and the Phase 2 ingest described in
 [experiments/2026-12-24-ocr-fallback-nepali-textbooks.md](experiments/2026-12-24-ocr-fallback-nepali-textbooks.md)
-(same content hash as the run in that record).
+(1,180 pages, same content hash as the run in that record).
 
 ## What it does
 
@@ -108,6 +108,19 @@ can't be reached.
 | Chapter, Nepali | `textbooks.fp` + `textbooks.nfn` | `chapters.npn` to `chapters.npn + chapters.nlen - 1` |
 | `pdf`, `worksheet` | `activities.fp` + `activities.fn` (default folder `../content/pdfs/`) | every page |
 
+When the textbook file isn't in the content folder, the chapter's own PDF is read instead, all pages. Its path follows
+from `textbooks.fp`: `textbooks/Class10/Math/` gives `chapters/Class10/Math/en/10M02.pdf` and
+`chapters/Class10/Math/np/10M02-nepali.pdf`. This lets you ingest a chapter without downloading its whole book.
+Looma serves these files under `https://looma.website/content/` plus the same path.
+
+- The textbook always comes first. A chapter file is ignored when the book is there.
+- The chapter file must have exactly `chapters.len` (`nlen`) pages. Otherwise the item fails with
+  `chapter_file_page_count`, because an older or wrongly split copy would lose pages or add foreign ones.
+- `source.file` names the chapter file and `source.pdf_page` counts from its first page, so a link still opens the
+  right page. `source.printed_page` is still the number printed in the book.
+- For Nepali, the neighbouring pages that help rule C2 find the footer don't exist in a chapter file. On the maths
+  chapters the footer was still found in all six, but the printed page number only in two.
+
 Paths that point outside the content folder are refused (`path_outside_content_dir`).
 
 ## Transcripts and the review gate
@@ -140,7 +153,7 @@ When no transcript is used, the record says why in `fallback_reason`: `no_transc
 | `transcript` | `run`, `model`, `review_status`, `line` of the transcript used, or `null`. |
 | `review_status` | `approved`, `unreviewed` or `unchecked` (text layer). |
 | `checked` | `true` only for an approved transcript. |
-| `cleaning` | Text layer: `lines_removed`, `hyphens_joined`, `hyphens_kept`, and `ocr_fragments` (C5) or `low_devanagari` (C6) when a rule emptied the layer. OCR text: also `ocr` (`lines_removed`, `garbage_lines_dropped`). Transcript: `markers`, a count per marker type. |
+| `cleaning` | Text layer: `lines_removed`, `hyphens_joined`, `hyphens_kept`, and `ocr_fragments` (C5) or `low_devanagari` (C6) when a rule emptied the layer. `short_lines_kept` marks a digital page that looks like C5 scraps but keeps its text. OCR text: also `ocr` (`lines_removed`, `garbage_lines_dropped`). Transcript: `markers`, a count per marker type. |
 | `quality` | `chars` and `words` of `text`. |
 | `text_check` | For a text-layer or OCR page in `en`/`np`: the [OCR fallback](#ocr-fallback) decision (`trigger`, `reason`, `used`, `variant`, the known-word stats of the layer and of each OCR variant, and `ocr_source` when OCR was used). `null` for a transcript page. |
 | `duplicate_group` | `dup:<lang>:<item id>` shared by items of one language with nearly the same text, or `null`. Nothing is dropped; search can collapse a group. |
@@ -157,7 +170,8 @@ runs over the same input), one entry per item with its status, reason, grade sou
 counts of grade and printed-page sources, every removed line (`removed_lines`:
 item, PDF page, line, rule), every line-break hyphen decision (`hyphens`), counts of markers, removed lines and
 hyphens, the pages left with no text (`empty_pages`), duration and peak memory (dev-machine numbers, not Box
-numbers). Since 2026-12-24 it also holds the OCR runs loaded and their problems (`ocr_runs`, `ocr_problems`), the
+numbers). `ocr_fragment_pages` lists the pages rule C5 emptied, and `short_line_pages_kept` the digital pages it
+left alone. Since 2026-12-24 it also holds the OCR runs loaded and their problems (`ocr_runs`, `ocr_problems`), the
 fallback thresholds (`text_check_rules`), each lexicon's size and sha256 (`lexicons`), the duplicate thresholds and
 pairs (`duplicate_rules`, `duplicate_pairs`), one entry per item and language with curation issues
 (`metadata_issues`), textbook prefixes left out of the subject map (`subject_map_problems`), and counts of
@@ -210,6 +224,19 @@ Text layer (all pages of one item together):
 | C2 | Removes running lines (footers and headers) in items with 3 or more pages. The running line is the line found on the most pages (3 or more), at a page edge on at least one page, and on at least half the pages. Matching lines go wherever they sit, because PyMuPDF's text order puts the footer mid-page on some pages. Lines that are only a number at a page edge go too. |
 | C3 | Joins `word-` + line break + `word` only if the joined word appears elsewhere in the item; otherwise it keeps `word-word`. |
 | C4 | Turns non-breaking and other spaces into one space, strips lines, keeps at most one blank line in a row. |
+| C5 | Empties a **scanned** page whose text is scraps of a picture: 20 or more lines, at least half of them of 4 characters or fewer. A page is scanned when it uses Tesseract's invisible font (`GlyphLessFont`) or one picture covers 80% of it. |
+
+C5 used to apply to digital pages too. It emptied 23 of the 148 English pages of the maths chapters, all with real
+text, because maths has many short lines ("a)", "x = 5", angle names). Since 2026-12-26 a digital page keeps its
+text and is only counted. No page of the Phase 2 ingest changed: all 20 of its C5 pages are scans.
+
+Known limit: C2 also removes a line that is only a number at a page edge. On the English maths chapters it removed
+all 148 page numbers and 8 other lines: 3 chapter numbers and 5 pieces of formulas or labels.
+
+Known limit: a text layer can't hold a maths page exactly. Raised digits lose their position (`r²` becomes `r2`), and
+large brackets and fraction bars are drawings, so they are missing. On 2026-12-26 a reader accepted 7 of 24 random
+text-layer pages of the maths chapters. Transcripts written from the page pictures fix this (19 of 19 accepted); they
+go in through `--transcripts`. They are content, so they are handed over with the PDFs and are not in Git.
 
 Transcripts (one page at a time: C1, then M1-M9, then C4):
 
@@ -300,5 +327,6 @@ Checked on 2026-11-27 with chapter 10S04 and its 2 linked PDFs:
 | `unreadable_pdf` | failed | PyMuPDF can't open the file, or it has no pages. |
 | `damaged_pdf` | failed | PyMuPDF had to repair the file, so its text may be incomplete. |
 | `page_range_out_of_bounds` | failed | The chapter's page range is outside the file. |
+| `chapter_file_page_count` | failed | The single-chapter PDF has another page count than `chapters.len`/`nlen`. |
 
 Skipped reasons are facts about the data. Failed reasons need someone to fix the data or the content folder.

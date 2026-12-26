@@ -17,10 +17,12 @@ How (build plane only; the Looma Box never runs it):
     read when its own lang is requested ("both" and a missing lang count as English, as before). Other items are
     reported as language_not_in_scope. Nepali pages are OCR'd scans with a footer garbled differently on each page,
     so they are cleaned with rules C2a/C2b of text_cleaning.py (the 10 neighbouring pages of the book help find the
-    footer); English pages are cleaned exactly as before. A text-layer page that is OCR scraps of a picture (rule C5)
-    keeps its record with empty text, so the chunker skips it; the report lists it under ocr_fragment_pages. So does
-    a Nepali text-layer page under 40% Devanagari letters (rule C6, OCR in the wrong script), under
-    low_devanagari_pages.
+    footer); English pages are cleaned exactly as before. A scanned page whose text layer is OCR scraps of a picture
+    (rule C5) keeps its record with empty text, so the chunker skips it; the report lists it under
+    ocr_fragment_pages. A digital page with as many short lines (maths: "a)", "x = 5") keeps its text and is listed
+    under short_line_pages_kept. A Nepali text-layer page under 40% Devanagari letters (rule C6, OCR in the wrong
+    script) is emptied too, under low_devanagari_pages.
+    A chapter is read from its whole textbook, or from its single-chapter PDF (content/chapters/) without the book.
     Phase 2 Requirement 1 fixes (2026-12-24), after all pages are read:
     - OCR fallback (--ocr, runs of appai/cli/ocr_pages.py): the text layer stays the source of every page; a page's
       OCR text replaces it only when the layer is empty, garbage or cut off AND the OCR text passes its own gates
@@ -57,7 +59,7 @@ from bson.errors import InvalidId
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
-from ..common.activity import PageSourceError, extract_page_texts
+from ..common.activity import PageSourceError, extract_page_texts, is_scanned_page
 from ..common.activity_chapter import ChapterActivity
 from ..common.activity_pdf import PdfActivity
 from ..common import near_duplicates, ocr_text
@@ -259,6 +261,11 @@ def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed:
                              "hyphens_joined": sum(1 for h in hyphens if h["result"] == "joined"),
                              "hyphens_kept": sum(1 for h in hyphens if h["result"] == "kept_hyphen")}
             fragments = ocr_fragments(text)
+            # C5 is about OCR. A digital page's text is exact, however short its lines: the rule emptied 23 of 148
+            # English maths pages that hold real text (2026-12-26). Kept, and counted in the report.
+            if fragments and not is_scanned_page(data, pdf_page):
+                page_cleaning["short_lines_kept"] = fragments
+                fragments = None
             wrong_script = low_devanagari(text) if nepali and not fragments else None
             if fragments:  # C5: not embedded, but kept and reported, never dropped silently
                 text = ""
@@ -493,6 +500,7 @@ def run(args: argparse.Namespace, db) -> int:
         "review_status": dict(Counter(r["review_status"] for r in records)),
         "empty_pages": sum(1 for r in records if not r["text"]),
         "ocr_fragment_pages": sum(1 for r in records if "ocr_fragments" in r["cleaning"]),
+        "short_line_pages_kept": sum(1 for r in records if "short_lines_kept" in r["cleaning"]),
         "low_devanagari_pages": sum(1 for r in records if "low_devanagari" in r["cleaning"]),
         "text_check": dict(Counter(r["text_check"]["reason"] for r in records if r["text_check"])),
         "text_check_triggers": dict(Counter(r["text_check"]["trigger"] for r in records
@@ -514,6 +522,9 @@ def run(args: argparse.Namespace, db) -> int:
     # These two lists describe the text layer; empty_pages above says which pages are still empty after --ocr.
     fragment_pages = [{"item_id": r["source"]["item_id"], "pdf_page": r["source"]["pdf_page"],
                        **r["cleaning"]["ocr_fragments"]} for r in records if "ocr_fragments" in r["cleaning"]]
+    # Digital pages that look like C5 scraps but keep their text: listed so a reviewer can check the decision.
+    short_line_pages = [{"item_id": r["source"]["item_id"], "pdf_page": r["source"]["pdf_page"],
+                         **r["cleaning"]["short_lines_kept"]} for r in records if "short_lines_kept" in r["cleaning"]]
     # Nepali pages emptied by rule C6 (OCR in the wrong script): they also need another source.
     wrong_script_pages = [{"item_id": r["source"]["item_id"], "pdf_page": r["source"]["pdf_page"],
                            **r["cleaning"]["low_devanagari"]} for r in records if "low_devanagari" in r["cleaning"]]
@@ -539,7 +550,8 @@ def run(args: argparse.Namespace, db) -> int:
         "duplicate_pairs": duplicate_pairs, "metadata_issues": issue_list, "subject_map_problems": subject_problems,
         "counts": counts, "records": len(records), "content_sha256": _content_sha256(records),
         "items": item_reports, "removed_lines": removed_lines, "hyphens": hyphens, "empty_pages": empty_pages,
-        "ocr_fragment_pages": fragment_pages, "low_devanagari_pages": wrong_script_pages,
+        "ocr_fragment_pages": fragment_pages, "short_line_pages_kept": short_line_pages,
+        "low_devanagari_pages": wrong_script_pages,
         "duration_s": round(time.monotonic() - started, 2),
         "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
         "cost_note": "dev-machine numbers, not Box numbers",
