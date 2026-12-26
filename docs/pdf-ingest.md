@@ -245,12 +245,12 @@ Transcripts (one page at a time: C1, then M1-M9, then C4):
 | M1 | `[Figure N: caption]` | `Figure N caption` |
 | M2 | `[Figure text: a; b]` | `a; b` |
 | M3 | `[Callouts: ...]`, `[Screenshot text: ...]` | their words |
-| M4 | `[Table]` rows `[End table]` | rows, cells joined by `; `, empty cells dropped |
+| M4 | `[Table]` rows `[End table]` | rows, cells joined by `; `; empty cells at the end of a row dropped, one before a filled cell kept as a gap (`L; 2s; ; 2 + 6 = 8`) |
 | M5 | `[Concept map]` ... `[End concept map]` | the lines, arrows kept |
 | M6 | `[blank]` | dropped |
 | M7 | `x[cut off]` | `x` |
 | M8 | `[illegible]` | dropped |
-| M9 | any other `[Name: ...]` | its words, counted as `unknown_marker`; other brackets such as `[1]` stay as printed |
+| M9 | any other `[Name: ...]` | its words, counted as `unknown_marker`; other brackets such as `[1]`, and a printed `[Answer: 50]`, stay as printed |
 
 Markers are resolved innermost first, because cut-off labels sit inside figure text. Unpaired block tags and
 unbalanced brackets are counted (`unpaired_block_tag`, `unbalanced_bracket`) so a reviewer can find them.
