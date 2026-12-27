@@ -1,0 +1,80 @@
+/*
+ * Review page: for one person at a computer, so the sizes of looma.css, which are made for a projector, are replaced by
+ * smaller ones. Colours are the names of looma.css, so both looks work here too.
+ */
+
+html {
+    --t1: 21px;
+    --t2: 18px;
+    --t3: 16px;
+    --t4: 14px;
+    --touch: 36px;
+    --bar-height: 52px;
+    --frame: 12px;
+    --corner: 6px;
+    --line: 2px;
+}
+
+::-webkit-scrollbar { width: 18px; height: 14px; }
+.bar { gap: 12px; padding: 0 var(--frame); }
+.bar.small { height: 48px; }
+.bar label { display: flex; align-items: center; gap: 6px; }
+.text-button { gap: 8px; padding: 0 12px; }
+.tab { padding: 0 12px; }
+.group > span { padding: 0 10px; }
+.group button { padding: 0 10px; }
+input, select { font: inherit; accent-color: var(--ring); }
+select { height: var(--touch); width: 15vw; }
+input[type="checkbox"] { width: 20px; height: 20px; }
+kbd { display: inline-block; min-width: 18px; padding: 1px 4px; border: 1px solid; border-radius: 4px; background: var(--card); color: var(--ink); font: bold 12px sans-serif; text-align: center; }
+
+#work { flex: 1 1 0; min-height: 0; display: flex; }
+.side { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.side + .side { border-left: 3px solid var(--page-ink); }
+#book { flex: 1 1 0; }
+#page-now { min-width: 150px; }
+
+/* The right side: the thing to check scrolls, the note and the buttons stay in place. */
+h1 { flex: none; margin: 0; padding: 8px var(--frame); font-size: var(--t1); }
+h1 small { margin-left: 8px; font-size: var(--t4); font-weight: normal; }
+.job { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 0 var(--frame) 8px; }
+.job p { margin: 0 0 8px; line-height: 1.4; }
+#message { flex: none; margin: 0; padding: 8px var(--frame); line-height: 1.4; background: var(--note); color: var(--note-ink); font-weight: bold; }
+.note { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px var(--frame); font-weight: bold; }
+.note input { flex: 1 1 0; height: 32px; }
+.actions { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 var(--frame) 10px; }
+.actions .push { margin-left: auto; }
+.actions #refuse[hidden] + #save { margin-left: auto; }
+
+/* What is chosen turns from dark to bright, so that it is not only another colour. */
+.choice { min-height: 38px; padding: 4px 12px; background: var(--tab); color: var(--tab-ink); border-color: var(--tab-line); }
+
+/* ---- resources ---- */
+#preview { flex: 1 1 0; min-height: 160px; display: flex; margin: 0 calc(-1 * var(--frame)) 8px; background: var(--screen); }
+#preview video, #preview iframe { width: 100%; height: 100%; border: 0; }
+#preview iframe { background: var(--card); }
+#preview .book { flex: 1 1 0; }
+fieldset { flex: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; border: 0; }
+fieldset:disabled { opacity: .4; }
+legend { padding: 0; margin-bottom: 4px; font-weight: bold; }
+
+/* ---- topics ---- */
+table { width: 100%; border-collapse: collapse; }
+th { position: sticky; top: 0; z-index: 1; padding: 6px 4px; background: var(--page); text-align: left; }
+td { padding: 2px 4px; }
+td:first-child label { display: flex; align-items: center; justify-content: center; height: 38px; }
+td .choice { display: flex; gap: 10px; width: 100%; text-align: left; line-height: 1.35; }
+td b { flex: none; min-width: 32px; }
+.word .choice { font-weight: normal; }
+
+/* ---- questions ---- */
+#both { display: flex; gap: 20px; }
+#both > div { flex: 1 1 0; min-width: 0; }
+#both .choice { display: flex; align-items: center; gap: 10px; width: 100%; margin-bottom: 6px; line-height: 1.35; text-align: left; }
+#both h2 { display: flex; align-items: center; justify-content: space-between; margin: 0 0 6px; font-size: var(--t2); }
+#both h2 .choice, #both .explained .choice { width: auto; margin: 0; }
+#both .asked { min-height: 4.2em; font-size: var(--t2); font-weight: bold; }
+#both .explained { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+
+.message { font-size: var(--t1); }
+#sign-in input { display: block; width: 300px; margin: 20px auto; padding: 6px 10px; }
