@@ -1,0 +1,178 @@
+/*
+ * Class view, for a projector and the student in the back row (docs/chapter-matching.md, "Screen rules").
+ *
+ * What the class reads (titles, questions, answers, Watch / Read / Explore) takes the sizes --t1 and --t2 of looma.css;
+ * --t4 is only for the teacher at the board. A rule with data-fit is a smaller size for a text that is too long for its
+ * place (common.js, fit). No state is shown by colour alone, because white and yellow look the same on a pale wall.
+ */
+
+#screen { flex: 1 1 0; min-height: 0; display: flex; }
+#stage { flex: 1 1 0; min-width: 0; position: relative; display: flex; }
+#stage > section { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; background: var(--page); }
+.rail [hidden] { display: flex !important; visibility: hidden; }        /* keeps its place, so that the others don't jump */
+.rail .logo { width: 100%; border-radius: .8vh; }
+.bar h1[data-fit="1"] { font-size: 3.6vh; line-height: 1.2; white-space: normal; }
+.bar h1[data-fit="2"] { font-size: 3vh; line-height: 1.15; white-space: normal; }
+
+/* A line of a list: a number, a name, and how much is behind it. */
+.entry { display: flex; align-items: center; min-width: 0; min-height: 0; overflow: hidden; font-size: var(--t3); line-height: 1.2; text-align: left; background: var(--card); color: var(--ink); border: 0; }
+.entry b { flex: none; align-self: stretch; display: flex; align-items: center; justify-content: center; width: 11vh; font-size: var(--t2); border-right: var(--line) solid; }
+.entry .name { flex: 1 1 0; min-width: 0; max-height: 100%; overflow: hidden; padding: .4vh 1.6vh; }
+.entry .name[data-fit="1"] { font-size: 3vh; }
+.entry .name[data-fit="2"] { font-size: 2.6vh; }
+.count { flex: none; min-width: 6vh; padding: 0 1.2vh; border-radius: 3vh; font-size: var(--t3); line-height: 6vh; text-align: center; background: var(--tag); color: var(--tag-ink); }
+
+/* ---- chapters ---- */
+#continue { min-width: 0; overflow: hidden; text-overflow: ellipsis; display: block; }
+#chapter-list { flex: 1 1 0; overflow-y: auto; padding: 0 2vh 2vh var(--frame); }
+.chapter-row { display: grid; grid-template-columns: 5fr 5fr 2fr; gap: 2vh; margin-bottom: 1.4vh; }
+.chapter-row:first-child { position: sticky; top: 0; z-index: 1; padding: 1vh 0; margin: 0; background: var(--page); font-weight: bold; }
+.chapter-row .entry { height: 11vh; }
+.chapter-row .entry.open { justify-content: center; }
+
+/* ---- read ---- */
+#book { flex: 1 1 0; }
+#book.fitted { overflow-x: hidden; }        /* only blank margin lies outside: class.js, TEXT_WIDTH */
+#book .sheet { cursor: zoom-in; }
+#book.large .sheet { cursor: zoom-out; }
+#page-count { min-width: 17vh; }            /* the arrows stay in place from page 9 to page 10 */
+.resources { flex: 0 1 auto; display: flex; align-items: center; gap: 1.4vh; min-width: 0; height: var(--touch); padding: 0 .8vh 0 2vh; line-height: 1.1; text-align: left; }
+.resources .words { flex: 0 1 auto; min-width: 5.4em; display: flex; flex-direction: column; }      /* "Resources" always fits */
+.resources small { font-size: var(--t4); line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resources .count { background: var(--button-ink); color: var(--button); }
+.resources.main .count { background: var(--main-ink); color: var(--main); }
+@keyframes notice { 0% { transform: scale(1); } 40% { transform: scale(1.06); } 100% { transform: scale(1); } }
+.resources.changed { animation: notice .5s ease-out 1; }
+@media (prefers-reduced-motion: reduce) { .resources.changed { animation: none; } }
+#pages-panel { position: absolute; top: var(--bar-height); left: 0; bottom: 0; width: 38vh; overflow-y: auto; padding: 1.4vh 1.4vh 1.4vh var(--frame); background: var(--page); border-right: var(--line) solid var(--page-ink); }
+#pages-panel button { position: relative; display: block; width: 100%; margin-bottom: 1.6vh; overflow: hidden; }
+#pages-panel button.active { outline: .8vh solid var(--chosen); }
+#pages-panel img { display: block; width: 100%; height: auto; }
+#pages-panel .label { display: block; line-height: 1.4; }
+#pages-panel .count { position: absolute; top: .8vh; right: .8vh; }
+#floating { display: none; position: absolute; right: calc(40px + var(--frame)); bottom: 3.4vh; gap: 2vh; }
+#floating button { border-color: var(--button-ink); }      /* they lie on a white page */
+
+/* ---- choose ---- */
+#choose-row { flex: none; display: flex; align-items: center; padding: .4vh 2vh .4vh var(--frame); }
+#kinds { display: flex; gap: 1.4vh; }
+.kind { display: flex; align-items: center; gap: 1vh; height: var(--touch); padding: 0 1.8vh; font-size: var(--t3); background: var(--tab); color: var(--tab-ink); border-color: var(--tab-line); }
+.turn { flex: none; margin-left: auto; display: flex; align-items: center; gap: 1.4vh; font-weight: bold; }
+#cards { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 2.4vh; padding: 1vh 2vh 2.4vh var(--frame); }
+#cards > .message { grid-column: 1 / 3; }
+.card { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 1.6vh; overflow: hidden; line-height: 1.2; text-align: left; background: var(--card); color: var(--ink); border: 0; }
+.card:hover { background: var(--card); color: var(--ink); }
+.card:hover, .card:focus-visible { outline: 1vh solid var(--chosen); box-shadow: none; }
+.watch { --kind: var(--watch); }
+.read { --kind: var(--read); }
+.explore { --kind: var(--explore); }
+.card .top { flex: 1 1 0; min-height: 0; display: flex; gap: 2vh; }
+.picture { position: relative; flex: 0 1 auto; min-width: 0; height: 100%; aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: .8vh; background: var(--empty); }
+.picture img { width: 100%; height: 100%; object-fit: cover; }
+.picture > .icon { font-size: 11vh; color: var(--kind); }
+.picture img:not([hidden]) + .icon { display: none; }
+.picture b { position: absolute; top: 0; left: 0; width: 7vh; font-size: var(--t2); line-height: 7vh; text-align: center; background: var(--tag); color: var(--tag-ink); border-bottom-right-radius: var(--corner); }
+.card .facts { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: .8vh; white-space: nowrap; }
+.card .what { display: flex; align-items: center; gap: 1vh; font-size: var(--t2); }
+.card .what .icon { font-size: 4vh; }
+.badge { display: flex; align-items: center; justify-content: center; width: 6vh; height: 6vh; border-radius: .8vh; background: var(--kind); color: var(--kind-ink); }
+.card .page { padding: 0 1.2vh; border-radius: .8vh; font-size: var(--t2); line-height: 1.35; background: var(--tag); color: var(--tag-ink); }
+.card .small { font-size: var(--t4); line-height: 1.25; color: var(--soft); }
+.card .title { flex: none; height: 15vh; margin-top: .8vh; overflow: hidden; font-size: var(--t1); line-height: 1.16; }
+#cards.short .title { height: 7.8vh; }       /* every title on the screen fits on one line: the pictures get the room */
+.card .title[data-fit="1"] { font-size: 5vh; }
+.card .title[data-fit="2"] { font-size: 4.1vh; }
+.card .title[data-fit="3"] { font-size: 3.4vh; }
+/* One or two resources: the picture takes the width of the card, and the facts go below it. */
+#cards.few { grid-template-rows: minmax(0, auto); align-content: center; }
+#cards.one { grid-template-columns: minmax(0, 92vh); justify-content: center; }
+.few .card { max-height: 100%; }
+.few .card .top { flex: 0 1 auto; flex-direction: column; gap: 1.4vh; }
+.few .picture { width: 100%; height: auto; }
+.few .card .facts { flex: none; flex-flow: row wrap; justify-content: flex-start; align-items: center; gap: .6vh 2vh; }
+
+/* ---- find ---- */
+#topics { flex: 1 1 0; min-height: 0; display: grid; grid-auto-flow: column; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: center; gap: 1.2vh 2vh; padding: 1vh 2vh 1vh var(--frame); }
+.topic.exercise b { border-right-style: dashed; }
+.topic.active, .topic.active:hover { outline: .8vh solid var(--chosen); background: var(--card); color: var(--ink); }
+.topic .behind { flex: none; display: flex; align-items: center; gap: .8vh; padding-right: 1.2vh; }
+#words { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 1vh 1.4vh; padding: .6vh 2vh 1.6vh var(--frame); font-weight: bold; }
+.word { height: var(--touch); padding: 0 1.8vh; font-size: var(--t3); background: var(--tab); color: var(--tab-ink); border-color: var(--tab-line); }
+
+/* ---- check ---- */
+.place { flex: none; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
+.place small { font-size: var(--t4); }
+#question { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 2.4vh; padding: 1vh 2vh 1vh var(--frame); overflow: hidden; font-size: var(--t1); font-weight: bold; line-height: 1.16; }
+#question[data-fit="1"] { font-size: 5vh; }
+#question[data-fit="2"] { font-size: 4.4vh; }
+#question[data-fit="3"] { font-size: 3.8vh; }
+#question[data-fit="4"] { font-size: 3.3vh; }
+#question[data-fit="5"] { font-size: 2.9vh; }
+#question-text { flex: none; padding: 2.4vh 3vh; background: var(--card); color: var(--ink); border-radius: var(--corner); }
+#question-text small { display: flex; align-items: center; gap: 1vh; margin-top: 1vh; font-size: var(--t3); }
+#answers { flex: 1 1 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 2vh 2.4vh; margin: 0; padding: 0; list-style: none; }
+#answers li { display: flex; align-items: center; min-height: 10vh; background: var(--card); color: var(--ink); border-radius: var(--corner); }
+#answers b { flex: none; align-self: stretch; display: flex; align-items: center; justify-content: center; gap: .6vh; width: 13vh; font-size: var(--t1); background: var(--tag); color: var(--tag-ink); border: var(--line) solid var(--card); border-radius: var(--corner); }
+#answers span { padding: .6vh 3vh; }
+/* The right answer has a tick and the others step back, so that yellow is not the only sign. */
+#answers .right { background: var(--chosen); color: var(--chosen-ink); }
+#answers .right b { border-color: var(--chosen); }
+#answers .wrong { opacity: .45; }
+.actions { flex: none; display: flex; align-items: center; gap: 2vh; min-height: 11vh; padding: 0 2vh 1vh var(--frame); }
+.actions p { flex: 1 1 0; margin: 0; }
+
+/* ---- watch ---- */
+#watch-source { height: 6.4vh; max-width: 16vh; object-fit: contain; background: var(--card); border-radius: .8vh; }
+#player { flex: 1 1 0; min-height: 0; position: relative; display: flex; background: var(--screen); }
+#player video, #player iframe { width: 100%; height: 100%; border: 0; }
+#player iframe { background: var(--card); }
+#player .book { flex: 1 1 0; }
+#player .over { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; background: var(--page); }
+::cue { font-size: 6vh; }
+
+/* A video is playing: only the picture gives light. The preview warning stays, in dark. */
+body.cinema { cursor: none; }
+body.cinema .rail, body.cinema #watch .bar { display: none; }
+body.cinema .banner { background: var(--screen); color: var(--dim); }
+
+/* ---- full screen: only the book, with the buttons a class needs ---- */
+body.full .rail, body.full #read-bar, body.full #pages-panel { display: none; }
+body.full #floating { display: flex; }
+
+/* ---- help ---- */
+#help { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10; display: flex; background: var(--shade); }
+.help-box { margin: auto; width: min(150vh, 94vw); max-height: 96vh; overflow-y: auto; padding: 3vh; background: var(--page); color: var(--page-ink); border: var(--line) solid var(--page-ink); border-radius: var(--corner); }
+.help-box ol { margin: 0; padding: 0; list-style: none; }
+.help-box li { display: flex; align-items: center; gap: 2.4vh; margin-bottom: 1.8vh; }
+.help-box .badge { flex: none; width: 9vh; height: 9vh; background: var(--card); color: var(--tag); }
+.help-box .badge .icon { font-size: 5.4vh; }
+.help-box p { margin: 0 0 2vh; padding-top: 1.6vh; font-size: var(--t4); line-height: 1.4; border-top: var(--line) solid; }
+.help-foot { display: flex; align-items: center; gap: 2vh; }
+
+/* ---- Nepali: letters with signs above and below need more room between the lines ---- */
+.card .title:lang(ne) { font-size: 5.4vh; line-height: 1.38; }
+.card .title[data-fit="1"]:lang(ne) { font-size: 4.6vh; }
+.card .title[data-fit="2"]:lang(ne) { font-size: 3.6vh; line-height: 1.34; }
+.card .title[data-fit="3"]:lang(ne) { font-size: 3.1vh; line-height: 1.34; }
+#question:lang(ne) { line-height: 1.4; }
+.rail button:lang(ne) { line-height: 1.35; }
+
+/* ---- a 4:3 picture (1024 x 768) has less room beside each other than a wide one ---- */
+@media (max-aspect-ratio: 3 / 2) {
+    .bar { gap: 1.2vh; }
+    .text-button, .tab { padding: 0 1.2vh; }
+    .group button { min-width: 7vh; padding: 0 .9vh; }
+    .group > span { padding: 0 .4vh; }
+    #page-count { min-width: 14vh; }
+    .entry b { width: 9.4vh; }
+    .entry .name { padding: .4vh 1vh; }
+    .picture { aspect-ratio: 4 / 3; }
+    .card .top { gap: 1.4vh; }
+    .card .what { font-size: var(--t3); }
+    .badge { width: 5vh; height: 5vh; }
+    .card .what .icon { font-size: 3.4vh; }
+    .card .page { font-size: var(--t3); }
+    .few .picture { aspect-ratio: 16 / 9; }
+    #answers b { width: 11vh; }
+    #answers span { padding: .6vh 1.6vh; }
+}
