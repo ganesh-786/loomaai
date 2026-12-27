@@ -1,0 +1,255 @@
+/*
+ * Colours, text sizes, icons, buttons and toolbars of the chapter resources pages.
+ *
+ * Two looks, chosen in Help and stored in the browser: "calm" (the default) and "classic", Looma's yellow bars. A look is
+ * only the list of names below, as in Looma-II, where a theme file sets --looma-background, --looma-toolbar and so on
+ * (css/looma-theme-*.css). So either look can move into Looma as one more theme. Sizes use vh, to fit any projector.
+ *
+ * Looma's projector is dim, so black turns grey on the wall. Every pair of colours that a class reads keeps 3:1 with the
+ * room's light on it; black on white has 3.7 there (docs/chapter-matching.md, "Screen rules"; test_static.py checks it).
+ */
+
+html {
+    /* Text. Only a text that is too long for its place gets a smaller size (common.js, fit). */
+    --t1: 6vh;              /* titles, questions, answers: the back row */
+    --t2: 4.6vh;            /* headings, Watch / Read / Explore, page numbers */
+    --t3: 3.6vh;            /* buttons and lists */
+    --t4: 2.6vh;            /* only the teacher at the board reads it */
+    --font: "Mukta", "Nirmala UI", "Noto Sans Devanagari", sans-serif;      /* one font for both scripts */
+
+    /* Space, in steps of the picture height. */
+    --touch: 8vh;           /* smallest button */
+    --bar-height: 11vh;
+    --rail-width: 16vh;
+    --frame: 3vh;           /* free edge: a tilted projector blurs or cuts the outermost part */
+    --corner: 1.4vh;
+    --line: max(2px, .35vh);
+
+    /* Colours: navy and white carry the page, yellow marks only what is chosen or comes next. */
+    --page: #091F48;
+    --page-ink: #FFFFFF;
+    --bar: #091F48;
+    --bar-ink: #FFFFFF;
+    --rail: #091F48;
+    --rail-button: #091F48;
+    --rail-ink: #FFFFFF;
+    --rail-line: #FFFFFF;
+    --button: #FFFFFF;
+    --button-ink: #091F48;
+    --button-line: #FFFFFF;
+    --tab: #091F48;
+    --tab-ink: #FFFFFF;
+    --tab-line: #FFFFFF;
+    --chosen: #FFFF00;
+    --chosen-ink: #091F48;
+    --main: #FFFF00;
+    --main-ink: #091F48;
+    --card: #FFFFFF;
+    --ink: #091F48;
+    --soft: #333333;
+    --tag: #091F48;         /* the number on a picture and the page of a resource */
+    --tag-ink: #FFFFFF;
+    --watch: #1246A8;
+    --read: #0E5A31;
+    --explore: #8A2E0F;
+    --kind-ink: #FFFFFF;
+    --note: #FAFCAC;        /* Looma's pale yellow message box; also the colour under the mouse */
+    --note-ink: #000000;
+    --empty: #D5D9E0;       /* behind a picture that is missing */
+    --desk: #5B6475;        /* around the pages of the book */
+    --track: #2B3D63;
+    --screen: #000000;      /* around a video */
+    --dim: #D8D8A0;
+    --ring: #1C62E3;
+    --shade: rgba(0, 0, 0, .7);
+}
+
+/* Looma's own look: css/looma.css and css/looma-theme-looma.css. */
+html[data-theme="classic"] {
+    --font: "Comic Neue bold", "Comic Neue", "Comic Sans MS", "Chalkboard", "Nirmala UI", "Noto Sans Devanagari", sans-serif;
+    --page-ink: #FFFF00;
+    --bar: #FFFF00;
+    --bar-ink: #000000;
+    --rail: #FFFF00;
+    --rail-button: #FFFFFF;
+    --rail-ink: #000000;
+    --rail-line: #091F48;
+    --button-ink: #000000;
+    --button-line: #091F48;     /* white on yellow has no visible edge */
+    --chosen-ink: #000000;
+    --main-ink: #000000;
+    --ink: #000000;
+    --tag-ink: #FFFF00;
+    --track: #FAFAD2;
+}
+/* On a yellow bar yellow can't mark anything, so there it is the other way round. */
+html[data-theme="classic"] .bar, html[data-theme="classic"] .rail {
+    --tab: #FFFFFF;
+    --tab-ink: #000000;
+    --tab-line: #091F48;
+    --chosen: #091F48;
+    --chosen-ink: #FFFF00;
+    --main: #091F48;
+    --main-ink: #FFFF00;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; margin: 0; overflow: hidden; }
+
+body {
+    display: flex;
+    flex-direction: column;
+    background: var(--page);
+    color: var(--page-ink);
+    font-family: var(--font);
+    font-size: var(--t3);
+    line-height: 1.2;
+}
+
+[hidden] { display: none !important; }
+
+/* ---- icons: a drawing of static/images, filled with the colour of the text around it ---- */
+.icon {
+    display: inline-block;
+    flex: none;
+    width: 1em;
+    height: 1em;
+    background: currentColor;
+    -webkit-mask: var(--icon) center / contain no-repeat;
+    mask: var(--icon) center / contain no-repeat;
+}
+.i-back { --icon: url(images/back.svg); }
+.i-book { --icon: url(images/book.svg); }
+.i-down { --icon: url(images/down.svg); }
+.i-exit-full { --icon: url(images/exit-full.svg); }
+.i-find { --icon: url(images/find.svg); }
+.i-flask { --icon: url(images/flask.svg); }
+.i-forward { --icon: url(images/forward.svg); }
+.i-full { --icon: url(images/full.svg); }
+.i-hand { --icon: url(images/hand.svg); }
+.i-help { --icon: url(images/help.svg); }
+.i-list { --icon: url(images/list.svg); }
+.i-pages { --icon: url(images/pages.svg); }
+.i-play { --icon: url(images/play.svg); }
+.i-plus { --icon: url(images/plus.svg); }
+.i-tick { --icon: url(images/tick.svg); }
+.i-up { --icon: url(images/up.svg); }
+
+/* ---- buttons ---- */
+button, .link {
+    font: inherit;
+    font-weight: bold;
+    color: var(--button-ink);
+    background: var(--button);
+    border: var(--line) solid var(--button-line);
+    border-radius: var(--corner);
+    padding: 0;
+    cursor: pointer;
+    user-select: none;
+}
+button:hover, .link:hover { background: var(--note); color: var(--note-ink); }
+/* Two rings, so that one of them shows on yellow, on navy and on white. */
+button:focus-visible, .link:focus-visible, select:focus-visible, input:focus-visible {
+    outline: .5vh solid var(--card);
+    box-shadow: 0 0 0 1vh var(--ring);
+}
+button:disabled { opacity: .4; pointer-events: none; }
+.text-button, .icon-button {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1vh;
+    height: var(--touch);
+    padding: 0 2vh;
+    font-size: var(--t3);
+    text-decoration: none;
+    white-space: nowrap;
+}
+.icon-button { width: 9vh; padding: 0; }
+button.main, button.main:hover { background: var(--main); color: var(--main-ink); border-color: var(--main); }
+button.active, button.active:hover { background: var(--chosen); color: var(--chosen-ink); border-color: var(--chosen); }
+
+/* ---- toolbars ---- */
+.bar {
+    flex: none;
+    height: var(--bar-height);
+    display: flex;
+    align-items: center;
+    gap: 2vh;
+    padding: 0 2vh 0 var(--frame);
+    background: var(--bar);
+    color: var(--bar-ink);
+    white-space: nowrap;
+}
+.bar h1 { margin: 0; font-size: var(--t2); line-height: 1.3; }
+.push { margin-left: auto; }
+.fill { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Buttons that belong together share one outline: fewer things to look at. */
+.group, .tabs { flex: none; display: flex; height: var(--touch); border-radius: var(--corner); overflow: hidden; }
+.group { background: var(--button); color: var(--button-ink); border: var(--line) solid var(--button-line); }
+.group > * { display: flex; align-items: center; justify-content: center; font-weight: bold; }
+.group > span { padding: 0 1.4vh; }
+.group button { min-width: var(--touch); padding: 0 1.6vh; border: 0; border-radius: 0; }
+.group > * + button, .group > button + * { border-left: var(--line) solid var(--button-ink); }
+.tabs { border: var(--line) solid var(--tab-line); }
+.tab { padding: 0 1.8vh; white-space: nowrap; background: var(--tab); color: var(--tab-ink); border: 0; border-radius: 0; }
+.tab + .tab { border-left: var(--line) solid var(--tab-line); }
+.group button:focus-visible, .tab:focus-visible { outline: .6vh solid var(--ring); outline-offset: -.8vh; box-shadow: none; }
+
+/* An icon alone is a guess for a new teacher, so every button here has its word. */
+.rail {
+    flex: none;
+    width: var(--rail-width);
+    display: flex;
+    flex-direction: column;
+    gap: 1.4vh;
+    padding: 1.5vh 2vh 1.5vh 1vh;
+    background: var(--rail);
+}
+.rail button {
+    flex: none;
+    height: 10vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .3vh;
+    font-size: var(--t4);
+    line-height: 1.05;
+    color: var(--rail-ink);
+    background: var(--rail-button);
+    border-color: var(--rail-line);
+}
+.rail button:hover { background: var(--note); color: var(--note-ink); }
+.rail button.active { background: var(--chosen); color: var(--chosen-ink); border-color: var(--chosen); }
+.rail .icon { font-size: 3.4vh; }
+.rail .letters { font-size: 3.4vh; line-height: 1; }
+.rail .push { margin: auto 0 0; }
+
+/* ---- scrollbars: wide enough for an interactive board, as in Looma ---- */
+::-webkit-scrollbar { width: 40px; height: 24px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: var(--track); }
+::-webkit-scrollbar-thumb { background: var(--card); border: 5px solid var(--track); border-radius: 20px; }
+
+/* ---- textbook pages ---- */
+.book { position: relative; overflow: auto; background: var(--desk); outline: none; }
+.sheet { position: relative; margin: 0 auto 1vh; background: var(--card); }
+.sheet img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+.sheet .wait { position: absolute; top: 30vh; width: 100%; text-align: center; color: var(--soft); }
+
+/* ---- messages ---- */
+.banner {
+    flex: none;
+    padding: .7vh var(--frame);
+    background: var(--note);
+    color: var(--note-ink);
+    font-weight: bold;
+    font-size: var(--t4);
+    line-height: 1.35;
+    text-align: center;
+}
+.message { margin: auto; max-width: 110vh; text-align: center; font-size: var(--t2); line-height: 1.4; }
+.message .text-button { display: flex; margin: 3vh auto 0; }
