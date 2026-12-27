@@ -1,0 +1,293 @@
+run_id,ch_id,kind,page,page_np,title,title_np,made_by,status
+2026-12-27_outline_10S,10S01,topic,1,1,Variables,चर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S01,topic,3,3,Types of variables,चरका प्रकार,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S01,topic,7,7,Fundamental units,आधारभूत एकाइ,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S01,topic,8,8,Derived units,तत्जन्य एकाइ,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S01,topic,10,10,Unitwise analysis of equations,समीकरणको एकाइगत विश्लेषण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S01,exercise,12,12,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S01,word,4,4,independent variable,स्वतन्त्र चर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S01,word,4,4,dependent variable,आश्रित चर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S01,word,5,5,controlled variable,नियन्त्रित चर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S01,word,8,8,newton,न्युटन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,16,16,Plant kingdom,वनस्पति जगत्,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,17,17,Algae,अल्गी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,18,18,Bryophyta,ब्रायोफाइटा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,20,20,Tracheophyta,ट्राकियोफाइटा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,23,23,Gymnosperm,जिम्नोस्पर्म,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,24,24,Angiosperm,एन्जिओस्पर्म,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,29,29,Animal kingdom,जन्तु जगत्,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,30,30,Porifera,पोरिफेरा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,32,32,Coelenterata,सिलेन्टरेटा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,33,33,Platyhelminthes,प्लेटिहेल्मिन्थिस,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,34,35,Nemathelminthes,निमाथेल्मिन्थिस,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,36,36,Annelida,एनिलिडा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,37,38,Arthropoda,आर्थ्रोपोडा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,39,39,Mollusca,मोलस्का,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,40,40,Echinodermata,इकाइनोडर्मेटा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,41,42,Chordata,कोर्डेटा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,43,43,Pisces,मत्स्य वर्ग,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,45,45,Amphibia,उभयचर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,46,46,Reptilia,सरिसृप,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,47,47,Aves,पक्षी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,48,48,Mammalia,स्तनपायी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,topic,50,50,Classification and evolution,वर्गीकरण र क्रमविकास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,exercise,53,53,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,word,20,20,spore,स्पोर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,word,25,25,monocot,एकदलीय,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,word,26,26,dicot,दुईदलीय,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,word,41,42,notochord,नोटोकर्ड,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S02,word,43,43,cold blooded,विषमतापी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S03,topic,59,59,Honey bee,मौरी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S03,topic,61,62,"Queen, drone and worker bee","रानी, भाले र कर्मी मौरी",claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S03,topic,63,63,Life cycle of the honey bee,मौरीको जीवनचक्र,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S03,topic,67,67,Division of work,कार्य विभाजन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S03,topic,68,68,Honey production and use,महको उत्पादन र उपयोगिता,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S03,exercise,70,70,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S03,word,62,62,drone,भाले मौरी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S03,word,65,65,royal jelly,रोयल जेली,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S03,word,65,65,larva,लार्भा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S03,word,66,66,pupa,प्युपा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S03,word,68,68,pollination,परागसेचन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,74,74,Cell division,कोष विभाजन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,75,75,Mitosis,माइटोसिस,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,77,77,Meiosis,मियोसिस,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,79,79,DNA,डिएनए,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,80,80,RNA,आरएनए,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,81,81,Chromosomes and genes,क्रोमोजोम,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,84,84,Sex determination,लिङ्ग निर्धारण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,exercise,86,86,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,90,90,Heredity and Mendel,वंशाणुक्रम र मेन्डल,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,94,94,Laws of Mendel,मेन्डलका नियम,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,96,96,Genetic technology,आनुवंशिक प्रविधि,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,98,98,Selective breeding,छनोट प्रजनन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,99,100,Cross breeding,क्रस प्रजनन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,102,102,Artificial insemination,कृत्रिम गर्भाधान,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,topic,104,104,In vitro fertilization (IVF),इन भिट्रो फर्टिलाइजेसन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,exercise,107,107,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,word,79,79,nucleotide,न्युक्लियोटाइड,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,word,82,82,gene,वंशाणु,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,word,90,90,dominant,प्रबल,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,word,90,90,recessive,लुप्त,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,word,94,93,phenotype,फिनोटाइप,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S04,word,94,93,genotype,जिनोटाइप,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,topic,112,112,Blood,रगत,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,topic,113,113,Plasma,प्लाज्मा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,topic,114,114,Blood corpuscles,रक्तकोष,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,topic,116,116,Functions of blood and blood group,रगतका कार्य र रक्त समूह,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,topic,118,118,Heart,मुटु,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,topic,121,121,Heart attack,हृदयाघात,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,topic,126,126,Heart beat and pulse,मुटुको धड्कन र नाडी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,topic,127,127,Blood vessels,रक्तनली,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,topic,128,128,Blood circulation,रक्तसञ्चार,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,topic,130,130,Blood pressure,रक्तचाप,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,topic,131,131,Diabetes,मधुमेह,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,topic,132,133,Uric acid,युरिक एसिड,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,exercise,135,135,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,word,114,114,red blood cells,राता रक्तकोष,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,word,115,115,white blood cells,सेता रक्तकोष,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,word,115,115,platelets,प्लेटलेट,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,word,127,127,artery,धमनी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,word,128,128,vein,शिरा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S05,word,131,131,insulin,इन्सुलिन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,topic,143,143,Climate,जलवायु,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,topic,144,144,Causes of climate change,जलवायु परिवर्तनका कारण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,topic,147,147,Effects of climate change,जलवायु परिवर्तनका असर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,topic,149,149,Measures to control climate change,जलवायु परिवर्तन न्यूनीकरणका उपाय,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,topic,150,150,Endangered plants and animals,लोप हुने डर भएका वनस्पति तथा जनावर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,topic,152,151,Conservation of plants,वनस्पतिको संरक्षणका उपाय,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,topic,153,153,Conservation of wildlife,जनावर तथा पशुपन्छीको संरक्षण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,topic,154,155,Protected animals and birds,संरक्षित जनावर तथा पन्छी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,topic,156,156,Medicinal plants,जडीबुटी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,exercise,163,163,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,word,146,146,greenhouse gas,हरितगृह ग्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,word,146,146,deforestation,वन विनाश,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,word,147,147,glacier,हिमनदी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,word,155,155,red panda,हाब्रे,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S06,word,157,157,holy basil,तुलसी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,topic,167,167,Newton's law of gravitation,न्युटनको गुरुत्वाकर्षण नियम,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,topic,172,172,"Mass, distance and gravitational force","पिण्ड, दुरी र गुरुत्वाकर्षण बल",claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,topic,173,173,Consequences of gravitational force,गुरुत्वाकर्षण बलको परिणाम,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,topic,174,174,Gravity,गुरुत्वबल,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,topic,176,176,Feather and coin experiment,प्वाँख र सिक्काको प्रयोग,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,topic,177,177,Calculation of acceleration due to gravity,गुरुत्व प्रवेगको हिसाब,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,topic,178,178,Variation in acceleration due to gravity,गुरुत्व प्रवेगमा भिन्नता,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,topic,181,181,Mass and weight,पिण्ड र तौल,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,topic,184,184,Free fall,स्वतन्त्र खसाइ,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,topic,187,187,Equations of motion,गतिसम्बन्धी समीकरण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,exercise,190,190,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,word,173,173,tide,ज्वारभाटा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,word,174,174,gravity,गुरुत्वबल,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S07,word,185,185,parachute,प्यारासुट,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,topic,197,197,Pressure,चाप,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,topic,198,198,Transmission of pressure,चापको प्रसारण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,topic,199,199,Pascal's law,पास्कलको नियम,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,topic,200,201,Hydraulic machine,हाइड्रोलिक मेसिन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,topic,206,206,Upthrust,उर्ध्वचाप,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,topic,210,210,Factors affecting upthrust,उर्ध्वचापलाई असर गर्ने तत्त्व,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,topic,212,212,Archimedes' principle,आर्किमिडिजको सिद्धान्त,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,topic,214,214,Floatation,तैरिने अवस्था,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,exercise,219,219,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,word,201,201,piston,पिस्टन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,word,204,204,hydraulic brake,हाइड्रोलिक ब्रेक,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,word,210,210,density,घनत्व,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,word,217,217,hydrometer,हाइड्रोमिटर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S08,word,217,217,lactometer,ल्याक्टोमिटर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S09,topic,225,225,"Thermal energy, heat and temperature","थर्मल शक्ति, ताप र तापक्रम",claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S09,topic,227,227,Effect of heat on volume,तापले आयतनमा पार्ने असर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S09,topic,228,228,Anomalous expansion of water,पानीको असाधारण प्रसार,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S09,topic,229,229,Specific heat capacity,विशिष्ट तापधारण क्षमता,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S09,topic,233,233,High specific heat capacity of water,पानीको उच्च विशिष्ट तापधारण क्षमता,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S09,topic,235,235,Thermometers,थर्मोमिटर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S09,topic,236,236,Calibration of a thermometer,थर्मोमिटरको क्यालिब्रेसन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S09,exercise,237,237,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S09,word,226,226,kinetic energy,गतिशक्ति,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S09,word,236,236,celsius,सेल्सियस,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S09,word,236,236,lower fixed point,तल्लो स्थिर विन्दु,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S09,word,236,236,upper fixed point,माथिल्लो स्थिर विन्दु,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,243,243,Denser and rarer medium,सघन र विरल माध्यम,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,244,244,Refraction of light,प्रकाशको आवर्तन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,248,248,Laws of refraction,आवर्तनका नियम,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,250,250,Consequences of refraction,आवर्तनका परिणाम,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,252,252,Total internal reflection,पूर्ण आन्तरिक परावर्तन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,253,253,Critical angle,चरम कोण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,258,258,Consequences of total internal reflection,पूर्ण आन्तरिक परावर्तनका परिणाम,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,260,260,Optical fibre,अप्टिकल फाइबर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,262,262,Endoscopy and colonoscopy,इन्डोस्कोपी र कोलनस्कोपी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,263,263,Keyhole surgery,किहोल सर्जरी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,264,264,Dispersion of light,प्रकाशको विच्छेदन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,268,268,Rainbow and lens,इन्द्रेणी र लेन्स,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,270,270,Types of lenses,लेन्सका किसिम,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,273,274,Image formed by a convex lens,कन्भेक्स लेन्सले बनाउने आकृति,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,276,276,Image formed by a concave lens,कन्केभ लेन्सले बनाउने आकृति,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,277,277,Power of a lens,लेन्सको सामर्थ्य,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,279,279,Human eye,मानव आँखा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,281,281,Accommodation of the eye,आँखाको अकोमोडेसन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,283,283,Defects of vision,दृष्टिदोष,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,288,288,Cataract,मोतीविन्दु,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,289,289,Night blindness,रतन्धो,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,topic,291,291,Corneal transplantation,कोर्निया प्रत्यारोपण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,exercise,293,293,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,word,259,259,mirage,मिराज,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,word,265,265,prism,प्रिज्म,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,word,265,265,spectrum,स्पेक्ट्रम,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,word,280,280,retina,रेटिना,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,word,283,283,myopia,मायोपिया,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S10,word,285,285,hypermetropia,हाइपरमेट्रोपिया,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,topic,303,303,Direct and alternating current,डाइरेक्ट करेन्ट र अल्टरनेटिङ करेन्ट,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,topic,305,305,Magnetic effect of current,विद्युत् धाराको चुम्बकीय असर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,topic,307,307,Solenoid,सोलेनोइड,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,topic,309,309,Magnetic flux,चुम्बकीय प्रवाह,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,topic,310,310,Motor effect,मोटर असर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,topic,312,312,Electromagnetic induction,विद्युत् चुम्बकीय उपपादन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,topic,314,314,Dynamo and AC generator,डाइनामो र एसी जेनेरेटर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,topic,316,316,Transformer,ट्रान्सफर्मर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,exercise,323,323,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,word,304,304,frequency,आवृत्ति,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,word,309,309,electromagnet,विद्युत् चुम्बक,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,word,318,318,mutual induction,म्युच्युअल इन्डक्सन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S11,word,320,320,step-up transformer,स्टेप अप ट्रान्सफर्मर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S12,topic,329,329,Gravitational force in the universe,ब्रह्माण्डमा गुरुत्वाकर्षण बल,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S12,topic,330,330,Big Bang theory,बिग ब्याङ्ग सिद्धान्त,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S12,topic,332,332,Hubble's study,हब्बलको अध्ययन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S12,topic,333,333,Future of the universe,ब्रह्माण्डको भविष्य,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S12,exercise,336,336,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S12,word,328,328,galaxy,तारापुञ्ज,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S12,word,331,331,Milky Way,आकाशगङ्गा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,topic,340,340,Digital and analogue signals,डिजिटल सिग्नल र एनालग सिग्नल,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,topic,343,342,Signal transmission,सिग्नल प्रसारण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,topic,344,343,Digital communication system,डिजिटल सञ्चार प्रणाली,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,topic,346,345,Baseband and broadband,बेसब्यान्ड र ब्रोडबेन्ड,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,topic,348,348,Advantages of digital transmission,डिजिटल प्रसारणका फाइदा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,topic,349,349,Digital technology in daily life,दैनिक जीवनमा डिजिटल प्रविधि,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,topic,352,352,Digital citizenship,डिजिटल सिटिजनसिप,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,topic,353,353,Digital wellbeing,डिजिटल आरोग्यता,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,topic,355,355,Audio and audio-visual materials,श्रव्य तथा श्रव्यदृश्य सामग्री,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,topic,356,356,Video editing,भिडियो सम्पादन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,exercise,360,360,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,word,340,340,analogue signal,एनालग सिग्नल,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,word,344,344,modulator,मोड्युलेटर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,word,344,344,decoder,डिकोडर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,word,352,352,netizen,नेटिजन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S13,word,353,352,online reputation,अनलाइन रेपुटेसन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,topic,363,363,Periodic table,पेरियोडिक तालिका,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,topic,364,364,Modern periodic table,आधुनिक पेरियोडिक तालिका,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,topic,368,368,Electronic configuration,इलेक्ट्रोनिक विन्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,topic,372,372,"Metals, non-metals and metalloids","धातु, अधातु र अर्धधातु",claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,topic,374,374,Valency,संयुज्यता,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,topic,375,375,Electropositivity and electronegativity,इलेक्ट्रोपोजेटिभिटी र इलेक्ट्रोनेगेटिभिटी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,topic,376,376,Chemical reactivity,रासायनिक सक्रियता,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,exercise,378,378,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,word,364,364,isotope,आइसोटोप,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,word,369,369,subshell,सबसेल,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,word,373,373,halogen,हेलोजन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,word,373,373,noble gas,निष्क्रिय ग्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,word,374,374,valence electron,भ्यालेन्स इलेक्ट्रोन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S14,word,374,375,atomic size,पारमाणविक साइज,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,topic,381,381,Chemical reaction,रासायनिक प्रतिक्रिया,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,topic,382,382,Combination reaction,संयोजन प्रतिक्रिया,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,topic,383,383,Decomposition reaction,विच्छेदन प्रतिक्रिया,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,topic,384,384,Displacement reaction,विस्थापन प्रतिक्रिया,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,topic,386,386,Acid base reaction,अम्ल क्षार प्रतिक्रिया,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,topic,387,387,Rate of chemical reaction,रासायनिक प्रतिक्रियाको दर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,topic,388,388,Catalyst,उत्प्रेरक,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,topic,389,389,Heat and pressure,ताप र चाप,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,topic,390,390,Surface area and light,सतहको क्षेत्रफल र प्रकाश,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,exercise,392,392,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,word,382,382,chemical equation,रासायनिक समीकरण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,word,386,386,salt,लवण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S15,word,388,388,hydrogen peroxide,हाइड्रोजन पेरोअक्साइड,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,topic,395,395,Carbon dioxide,कार्बनडाइअक्साइड,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,topic,396,396,Preparation of carbon dioxide,कार्बनडाइअक्साइड बनाउने विधि,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,topic,398,398,Properties of carbon dioxide,कार्बनडाइअक्साइडका भौतिक गुण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,topic,400,400,Uses of carbon dioxide,कार्बनडाइअक्साइडका उपयोगिता,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,topic,401,401,Ammonia,एमोनिया,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,topic,403,403,Properties of ammonia,एमोनियाका गुण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,topic,405,405,Uses of ammonia,एमोनियाको उपयोगिता,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,topic,406,406,Greenhouse effect,हरितगृह प्रभाव,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,topic,408,408,Artificial greenhouse,कृत्रिम हरितगृह,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,topic,410,410,Acid rain,अम्लीय वर्षा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,exercise,412,412,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,word,397,397,lime water,चुनपानी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,word,398,398,dry ice,ड्राइआइस,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,word,403,403,litmus,लिट्मस,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S16,word,404,404,urea,युरिया,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S17,topic,416,416,Minerals,खनिज,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S17,topic,417,417,Ores,धाउ,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S17,topic,419,419,Metallurgy,धातु विज्ञान,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S17,topic,420,420,Steps of metallurgy,धातु प्रशोधन गर्ने विधि,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S17,topic,422,422,Refining,रिफाइनिङ,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S17,exercise,424,424,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S17,word,417,417,hematite,हेमाटाइट,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S17,word,417,417,magnetite,म्याग्नेटाइट,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S17,word,418,418,bauxite,बक्साइट,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S17,word,419,419,mining,माइनिङ,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S17,word,421,421,smelting,स्मेल्टिङ,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,topic,426,426,Hydrocarbon,हाइड्रोकार्बन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,topic,428,428,Saturated hydrocarbon,सन्तृप्त हाइड्रोकार्बन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,topic,429,429,Unsaturated hydrocarbon,असन्तृप्त हाइड्रोकार्बन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,topic,431,431,Homologous series,होमोलोगस शृङ्खला,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,topic,432,432,Functional group and nomenclature,फङ्सनल ग्रुप र नामकरण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,topic,433,433,Methane and ethane,मिथेन र इथेन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,topic,434,434,Propane and butane,प्रोपेन र ब्युटेन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,topic,435,435,Methyl alcohol,मिथाइल अल्कोहल,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,topic,436,436,Ethyl alcohol,इथाइल अल्कोहल,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,topic,437,437,Glycol and glycerol,ग्लाइकोल र ग्लिसेरोल,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,exercise,439,439,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,word,427,427,organic compound,प्राङ्गारिक यौगिक,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,word,428,428,alkane,अल्केन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,word,429,429,alkene,अल्किन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,word,430,430,alkyne,अल्काइन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S18,word,434,434,LPG,LPG ग्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,topic,443,443,Food preservatives,खाद्य परिरक्षी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,topic,446,446,Natural cleansing materials,सरसफाइका प्राकृतिक पदार्थ,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,topic,448,448,Soap,साबुन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,topic,449,449,Detergent,डिटरजेन्ट,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,topic,450,450,Chemical pesticides,विषादीयुक्त रसायन,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,topic,451,451,Types of pesticides,विषादीका किसिम,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,topic,455,455,Chemical pollution,रासायनिक प्रदूषण,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,exercise,459,459,Exercise,अभ्यास,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,word,443,443,vinegar,भिनेगर,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,word,446,446,soapberry,रिट्ठा,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,word,448,448,hard water,कडा पानी,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,word,450,450,insecticide,कीटनाशक,claude-opus-5-6,proposed
+2026-12-27_outline_10S,10S19,word,455,455,water pollution,जल प्रदूषण,claude-opus-5-6,proposed
