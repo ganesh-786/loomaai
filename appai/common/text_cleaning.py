@@ -40,12 +40,18 @@ Rules:
        p61, p68, p108, p145; 10-29% Devanagari, all junk such as "bar jo\\nnape\\neea ae Age") were indexed and led
        0.8-7.2% of top-10 PDF results. C5 misses them because their lines are long. The other 598 Nepali pages
        read 40% or more Devanagari.
+    Language detection (script_language(), not a cleaning rule): a PDF whose activity has no lang is "np" when at
+       least half its letters are Devanagari, else "en". Added 2026-12-24 for Buoyancy_Basics_Guide_en.pdf (lang None,
+       5 records in the Phase 2 ingest); the ingest records the result as detected, never as curated.
     M1 [Figure N: caption] -> "Figure N caption"   M2 [Figure text: a; b] -> "a; b"
     M3 [Callouts: ...], [Screenshot text: ...] -> their words
-    M4 [Table] rows [End table] -> rows with cells joined by "; ", empty cells dropped
+    M4 [Table] rows [End table] -> rows with cells joined by "; ". Empty cells at the end of a row are dropped; one
+       before a filled cell stays as a gap ("L; 2s; ; 2 + 6 = 8"). Until 2026-12-26 it was dropped too, so later cells
+       moved into the wrong column: 107 rows on 33 pages of the page-picture transcripts (Science 10 English p375).
     M5 [Concept map] ... [End concept map] -> the lines, arrows kept
     M6 [blank] dropped   M7 x[cut off] -> x   M8 [illegible] dropped
-    M9 an unknown "[Name: ...]" keeps its words and is counted; other brackets ("[1]") stay as printed.
+    M9 an unknown "[Name: ...]" keeps its words and is counted; other brackets ("[1]") stay as printed, and so does
+       "[Answer: 50]" (PRINTED_LABELS): the book prints it, it is not our marker.
     Markers are resolved innermost first, because cut-off labels sit inside figure text.
 """
 
@@ -76,6 +82,7 @@ FRAGMENT_SHARE = 0.5     # C5: the share of scrap lines that makes the page scra
 SCRIPT_MIN_LETTERS = 100      # C6: fewer letters (a figure page of Latin labels such as "DNA") is not judged
 DEVANAGARI_MIN_SHARE = 0.4    # C6: a Nepali page under this share of Devanagari letters is junk (gate I2 flag)
 DEVANAGARI = ("ऀ", "ॿ")  # C6: the Devanagari Unicode block, first and last code point
+SCRIPT_NEPALI_SHARE = 0.5     # a page whose letters are at least half Devanagari is Nepali (language detection)
 
 TABLE_BLOCK = re.compile(r"\[Table\][ \t]*\n(.*?)\n?[ \t]*\[End table\]", re.S)
 CONCEPT_MAP_BLOCK = re.compile(r"\[Concept map\][ \t]*\n?(.*?)\n?[ \t]*\[End concept map\]", re.S)
@@ -84,6 +91,7 @@ LABELLED_TEXT = re.compile(r"(Figure text|Callouts|Screenshot text)\s*:\s*(.*)",
 UNKNOWN_LABEL = re.compile(r"([A-Z][A-Za-z]*(?: [A-Za-z]+){0,3})\s*:\s*(.*)", re.S)
 DROPPED_TAGS = {"cut off": "cut_off", "blank": "blank", "illegible": "illegible"}
 BLOCK_TAGS = {"table", "end table", "concept map", "end concept map"}
+PRINTED_LABELS = {"answer"}  # M9: "[Answer: 50]" ends a textbook exercise; without the word the 50 has no meaning
 
 
 def normalize_unicode(text: str) -> str:
@@ -139,6 +147,22 @@ def low_devanagari(text: str) -> dict | None:
         return None
     share = sum(1 for c in letters if DEVANAGARI[0] <= c <= DEVANAGARI[1]) / len(letters)
     return {"letters": len(letters), "devanagari_share": round(share, 3)} if share < DEVANAGARI_MIN_SHARE else None
+
+
+def script_language(text: str) -> str | None:
+    """The language a text's script says, for a PDF whose activity has no lang (Phase 2 Req 1, problem 2).
+
+    Letters are counted as in low_devanagari(). Looma's content is English or Nepali, so Latin script means "en".
+
+    Returns:
+        "np" when at least SCRIPT_NEPALI_SHARE of the letters are Devanagari, "en" otherwise, or None when the text
+        has fewer than SCRIPT_MIN_LETTERS letters (too little to judge).
+    """
+    letters = [c for c in text if c.isalpha() or unicodedata.category(c) in ("Mn", "Mc")]
+    if len(letters) < SCRIPT_MIN_LETTERS:
+        return None
+    share = sum(1 for c in letters if DEVANAGARI[0] <= c <= DEVANAGARI[1]) / len(letters)
+    return "np" if share >= SCRIPT_NEPALI_SHARE else "en"
 
 
 def _letter_words(line: str) -> list[str]:
@@ -287,10 +311,13 @@ def clean_text_layer_pages(pages: list[str], context_pages: list[str] | tuple[st
 
 
 def _table_rows(match: re.Match, counts: Counter) -> str:
+    """M4: one line per row. Gaps before a filled cell stay, so every value keeps its column."""
     counts["table"] += 1
     rows = []
     for line in match.group(1).split("\n"):
-        cells = [cell.strip() for cell in line.split("|") if cell.strip()]
+        cells = [cell.strip() for cell in line.split("|")]
+        while cells and not cells[-1]:
+            cells.pop()
         if cells:
             rows.append("; ".join(cells))
     return "\n".join(rows)
@@ -320,7 +347,7 @@ def _marker_text(inner: str, counts: Counter) -> str:
         counts[labelled.group(1).lower().replace(" ", "_")] += 1
         return labelled.group(2).strip()
     unknown = UNKNOWN_LABEL.fullmatch(name)
-    if unknown:
+    if unknown and unknown.group(1).lower() not in PRINTED_LABELS:
         counts["unknown_marker"] += 1
         return unknown.group(2).strip()
     return f"[{inner}]"

@@ -9,7 +9,7 @@ import unittest
 
 from appai.common.text_cleaning import (clean_text_layer_pages, clean_transcript_text, join_line_break_hyphens,
                                         low_devanagari, normalize_unicode, ocr_fragments, remove_running_lines,
-                                        tidy_whitespace)
+                                        script_language, tidy_whitespace)
 
 FOOTER = "Science and Technology, Grade 10"
 
@@ -283,11 +283,21 @@ class CleanTranscriptTextTest(unittest.TestCase):  # M1-M9
         self.assertEqual(text, "nucleotide; nucleosi; phosphate")
         self.assertEqual((counts["figure_text"], counts["cut_off"]), (1, 1))
 
-    def test_table_rows_keep_their_cells_without_tags_or_empty_cells(self):
+    def test_table_rows_keep_their_cells_without_tags_or_trailing_empty_cells(self):
         text, counts = clean_transcript_text(
             "Compare:\n[Table]\nBasis of difference | DNA | RNA\nNitrogen bases |  | \n[End table]\nNext")
         self.assertEqual(text, "Compare:\nBasis of difference; DNA; RNA\nNitrogen bases\nNext")
         self.assertEqual(counts["table"], 1)
+
+    def test_an_empty_cell_before_a_filled_one_keeps_its_place(self):
+        # Science 10 English PDF p375: without the gap, the shell total "2 + 6 = 8" reads as the subshell maximum.
+        text, _ = clean_transcript_text(
+            "[Table]\nshell | subshell | in subshell | in shell\nL | 2s |  | 2 + 6 = 8\n | 2p | 6 | \n[End table]")
+        self.assertEqual(text, "shell; subshell; in subshell; in shell\nL; 2s; ; 2 + 6 = 8\n; 2p; 6")
+
+    def test_a_table_row_with_only_empty_cells_is_dropped(self):
+        text, _ = clean_transcript_text("[Table]\nMetal | Non Metal\n | \n |  | \n[End table]\nNext")
+        self.assertEqual(text, "Metal; Non Metal\nNext")
 
     def test_concept_map_keeps_arrows_and_drops_blanks(self):
         text, counts = clean_transcript_text(
@@ -303,6 +313,12 @@ class CleanTranscriptTextTest(unittest.TestCase):  # M1-M9
         text, counts = clean_transcript_text("[Margin note: remember this]")
         self.assertEqual((text, counts["unknown_marker"]), ("remember this", 1))
 
+    def test_a_printed_answer_is_kept_as_printed(self):
+        # Science 10 English PDF p331, p244 and p297: these brackets are in the book, they are not our markers.
+        for printed in ("windings of the charger. [Answer: 50]", "to 85°C. [Answer:147 KJ]", "to air. [Answer 1.5]"):
+            text, counts = clean_transcript_text(printed)
+            self.assertEqual((text, counts), (printed, {}))
+
     def test_brackets_that_are_not_markers_are_left_as_printed(self):
         text, counts = clean_transcript_text("see [1] and [H+] and [edit]")
         self.assertEqual(text, "see [1] and [H+] and [edit]")
@@ -314,7 +330,7 @@ class CleanTranscriptTextTest(unittest.TestCase):  # M1-M9
         self.assertEqual(counts["unbalanced_bracket"], 1)
 
     def test_randomized_inputs_never_crash_leave_no_known_tag_and_are_idempotent(self):
-        pieces = ["[", "]", "Figure text: ", "Figure 4.2: ", "cut off", "blank", "Table", "End table",
+        pieces = ["[", "]", "Figure text: ", "Figure 4.2: ", "cut off", "blank", "Answer: ", "Table", "End table",
                   "word", " ", "\n", "|", "→", "क्ष", "×", "[cut off]", "[blank]"]
         rng = random.Random(20261127)
         for _ in range(500):
@@ -328,6 +344,19 @@ class CleanTranscriptTextTest(unittest.TestCase):  # M1-M9
     def test_multiplication_sign_and_devanagari_survive(self):
         text, _ = clean_transcript_text("46 (2×23) chromosomes; वंशानुक्रम")
         self.assertEqual(text, "46 (2×23) chromosomes; वंशानुक्रम")
+
+
+class ScriptLanguageTest(unittest.TestCase):  # problem 2: a PDF with no lang gets one from its script, marked detected
+    def test_devanagari_text_is_nepali_and_latin_text_is_english(self):
+        self.assertEqual(script_language("नेपालको भूगोल र जनजीवन " * 8), "np")
+        self.assertEqual(script_language("Buoyancy is the upward force of a fluid. " * 4), "en")
+
+    def test_nepali_prose_with_english_terms_is_nepali(self):
+        self.assertEqual(script_language("कोषमा डिएनए (DNA) हुन्छ । " * 10), "np")
+
+    def test_too_few_letters_is_not_judged(self):
+        self.assertIsNone(script_language("DNA 46 (2×23)"))
+        self.assertIsNone(script_language(""))
 
 
 if __name__ == "__main__":
