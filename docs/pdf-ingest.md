@@ -3,10 +3,10 @@
 For developers who build Looma's search index. After reading this, you can run the page-level PDF ingest, read its
 output, and tell why a page or an item was skipped.
 
-Last verified: 2026-12-26 at 86cade9d, by running the unit tests, the 10S04 pilot integration test, the
-six maths chapters (299 pages with their 2 linked PDFs) and the Phase 2 ingest described in
-[experiments/2026-12-24-ocr-fallback-nepali-textbooks.md](experiments/2026-12-24-ocr-fallback-nepali-textbooks.md)
-(1,180 pages, same content hash as the run in that record).
+Last verified: 2026-12-28 at 0ef8d41b plus the change that added `derived` and `sample_check`, by running the unit
+tests, the 10S04 pilot integration test, the six maths chapters (299 pages with their 2 linked PDFs) and the Phase 2
+items of [experiments/2026-12-24-ocr-fallback-nepali-textbooks.md](experiments/2026-12-24-ocr-fallback-nepali-textbooks.md)
+(1,180 pages). The text of all 1,479 pages was the same as in the runs of 2026-12-26.
 
 ## What it does
 
@@ -84,6 +84,7 @@ Box numbers.
 | `--transcripts` | n/a | none | A transcript run folder. Repeatable. |
 | `--ocr` | n/a | none | An OCR run folder from `appai.cli.ocr_pages`. Repeatable. Used only where the text layer fails: see [OCR fallback](#ocr-fallback). |
 | `--allow-unreviewed` | `TRANSCRIPTS_ALLOW_UNREVIEWED=1` | off | Also use unreviewed transcripts. Rejected ones are never used. |
+| `--sample-check` | n/a | none | `<transcript run>=<answer sheet>`. Repeatable. Records a person's sample check on that run's pages: see [Sample checks](#sample-checks). |
 | `--write` | n/a | off | Write `pages.jsonl` and `report.json`. Without it, nothing is written. |
 | `--out` | `INGEST_OUT_DIR` | `data/ingest` | Output root. |
 | `--run-id` | n/a | generated | Name of the run folder. An existing run is never overwritten. |
@@ -139,6 +140,23 @@ When no transcript is used, the record says why in `fallback_reason`: `no_transc
 `transcript_unreviewed`, `transcript_rejected` or `transcript_conflict`. Rows that can't be used at all are listed in
 `report.json` `transcript_problems` (`transcript_header_invalid`, `transcript_malformed`).
 
+### Sample checks
+
+A person often checks a random sample of a transcript run, not every page. `--sample-check` records that result without
+calling each page checked:
+
+```text
+answer sheet: "24 of 24 marked: 23 correct, 1 wrong" ──► every page of that run: sample_check.passed = true
+                                                         a page's own review_status and checked: unchanged
+```
+
+- The sheet is a text file with a line `N correct, M wrong`. `passed` means at least 90% were correct, which matches the
+  pass marks fixed before the checks of 2026-12-26 (22 of 24 and 12 of 13).
+- The record keeps the sheet's file name and sha256, so a reviewer can find the evidence.
+- The run stops with exit code `2` when the sheet can't be read, has no result or is unfinished (`20 of 24 marked`), or
+  when the transcript run isn't loaded.
+- The sheet doesn't name its run, so the command must pair them correctly.
+
 ## Page record (`pages.jsonl`, schema `looma.pdf_page/1`)
 
 | Field | Meaning |
@@ -147,20 +165,22 @@ When no transcript is used, the record says why in `fallback_reason`: `no_transc
 | `record_id` | `<item id>:<lang>:p<PDF page>`. |
 | `source` | `collection`, `item_id`, `ft`, `file` (relative to the content folder), `file_sha256`, `pdf_page` (1-based), `printed_page` and `printed_page_source`. |
 | `looma` | `ch_id` (list), `dn`, `ndn`, `lang`, `subject` (`key1`-`key4`) and `grade` (`lo`, `hi`, `source`, `raw`, `conflict`), as stored; then the derived `linked_chapter_grades`, `grades`, `grades_source`, `subjects`, `subject_source`, `lang_source`, `lang_raw` and `issues`. See [Looma metadata](#looma-metadata). |
+| `derived` | Tidied copies for embedding, filters and display: titles, `main_subject`, `topics`, the book and chapter number, `content_source`. See [Derived block](#derived-block). |
 | `text` | The cleaned page text. |
 | `text_method` | `transcript`, `text_layer` or `ocr` (OCR text used because the text layer failed). |
 | `fallback_reason` | Why the text layer was used, or `null`. |
 | `transcript` | `run`, `model`, `review_status`, `line` of the transcript used, or `null`. |
 | `review_status` | `approved`, `unreviewed` or `unchecked` (text layer). |
 | `checked` | `true` only for an approved transcript. |
+| `sample_check` | The [sample check](#sample-checks) of the page's transcript run (`run`, `pages_checked`, `pages_correct`, `passed`, `evidence`, `evidence_sha256`), or `null`. |
 | `cleaning` | Text layer: `lines_removed`, `hyphens_joined`, `hyphens_kept`, and `ocr_fragments` (C5) or `low_devanagari` (C6) when a rule emptied the layer. `short_lines_kept` marks a digital page that looks like C5 scraps but keeps its text. OCR text: also `ocr` (`lines_removed`, `garbage_lines_dropped`). Transcript: `markers`, a count per marker type. |
 | `quality` | `chars` and `words` of `text`. |
 | `text_check` | For a text-layer or OCR page in `en`/`np`: the [OCR fallback](#ocr-fallback) decision (`trigger`, `reason`, `used`, `variant`, the known-word stats of the layer and of each OCR variant, and `ocr_source` when OCR was used). `null` for a transcript page. |
 | `duplicate_group` | `dup:<lang>:<item id>` shared by items of one language with nearly the same text, or `null`. Nothing is dropped; search can collapse a group. |
 | `validation` | Machine checks: `status` (`passed` or `flagged`) and `flags` (`empty_text`, `ocr_fragments`, `low_devanagari`, `ocr_text`, `text_layer_garbage`, `text_layer_cut_off`, and the `looma.issues` codes). Not a person's review: that is `checked`. |
 
-The schema stays `looma.pdf_page/1`: the fields added on 2026-12-24 are additive, and the chunker reads rows with
-and without them.
+The schema stays `looma.pdf_page/1`: the fields added on 2026-12-24 and 2026-12-28 are additive, and the chunker reads
+rows with and without them. The chunker doesn't copy `derived` or `sample_check` into chunks yet.
 
 ## Run report (`report.json`)
 
@@ -176,7 +196,8 @@ fallback thresholds (`text_check_rules`), each lexicon's size and sha256 (`lexic
 pairs (`duplicate_rules`, `duplicate_pairs`), one entry per item and language with curation issues
 (`metadata_issues`), textbook prefixes left out of the subject map (`subject_map_problems`), and counts of
 `text_check` reasons and triggers, `validation` status and flags, `item_issues` (per item), `lang_source`,
-`subject_source` and `duplicate_groups`.
+`subject_source` and `duplicate_groups`. Since 2026-12-28 it also holds the `sample_checks` used and counts of
+`sample_check`, `main_subject` and `main_subject_source`.
 
 ## OCR fallback
 
@@ -297,7 +318,28 @@ never replaces it; nothing is written to MongoDB:
 | `looma.grades`, `grades_source` | the `grade` range plus any linked chapter grade outside it (only the linked grades when `grade` came from `linked_chapters`) | 11 PhET guides linked to Grade 10 chapters store `cl_lo`/`cl_hi` such as 7-7 or 8-8; a grade-10 filter on the range alone would hide them |
 | `looma.subjects`, `subject_source` | `textbooks.subject` of the chapter id's prefix (`10S` of `10S04`); for other items, of its linked chapters | `key1`-`key4` are empty on 182 chapter pages and say `Math` on 10S08 |
 | `looma.lang_source`, `lang_raw` | `edition`, `activity` or `detected_script`, and the stored `lang` | a detected language is never mistaken for a curated one |
-| `looma.issues` | `grade_key_conflict`, `grade_missing`, `curated_grade_excludes_linked_chapter`, `lang_missing`, `subject_keys_empty`, `subject_missing`, `chapter_key1_differs_from_textbook_subject` | curation problems to report to the content team, listed per item in `report.json` `metadata_issues` |
+| `looma.issues` | `grade_key_conflict`, `grade_missing`, `curated_grade_excludes_linked_chapter`, `lang_missing`, `subject_keys_empty`, `subject_missing`, `chapter_key1_differs_from_textbook_subject`, `title_untidy`, `topic_misspelled` | curation problems to report to the content team, listed per item in `report.json` `metadata_issues` |
+
+### Derived block
+
+`derived` (added 2026-12-28) holds tidied copies. The stored values stay in `looma`, and nothing is written to MongoDB.
+A value nobody stored is `null` or an empty list; it is never guessed.
+
+| Record field | Rule | Example |
+|---|---|---|
+| `title_en`, `title_np` | `dn` and `ndn` with single spaces and no separator at the end | `विपत् पहिचान गरौं :` → `विपत् पहिचान गरौं` |
+| `main_subject`, `main_subject_source` | chapter: its textbook's subject (`chapter_id`). Other items: their own `key1` (`key1`), else the linked chapters' subject if there is only one (`linked_chapters`), else `null` (`none`) | "Isotopes & Atomic Mass Guide" is linked to an English chapter: `looma.subjects` is `english, science`, `main_subject` is `science` |
+| `topics` | `key2`-`key4` from broad to narrow: letter case and known typos corrected, `Other X` becomes `X`, repeats dropped | `Biology, Other Biology, Evolution` → `Biology, Evolution` |
+| `book_title_en`, `book_title_np` | `textbooks.dn` and `ndn` of the chapter's book; chapters only | `Grade 10 Science` |
+| `chapter_no`, `lesson_no` | from the chapter id; chapters only | `10S04` → 4; `5SS07.03` → 7 and 3 |
+| `content_source` | `activities.src` | `PhET` |
+
+`key1` = `Mathematics` means the textbook subject `math`, and `Language` means `english` or `nepali`. Before 2026-12-28
+the first pair raised `chapter_key1_differs_from_textbook_subject` on 296 maths pages. The code now remains only on
+10S08 "Pressure", a chapter of the science book whose `key1` is `Math`.
+
+Known limits, on the 130 item editions of the 2026-12-28 runs: 43 PDFs have no Nepali title, 38 chapter editions and
+1 PDF have no topics (their keys are empty), and the Grade 5 Social Studies book has no English title.
 
 Checked on 2026-11-27 with chapter 10S04 and its 2 linked PDFs:
 
