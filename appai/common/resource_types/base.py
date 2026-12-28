@@ -9,11 +9,13 @@ How: imported by appai/common/resource_types/<type>.py, appai/cli/fetch_resource
 Side effects: none.
 """
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..looma_metadata import LOOMA_FIELDS
 
+DOCUMENT_PREFIX = "mongo:"  # a source that is a document of the Looma database, "mongo:games/<id>", not a file
 BOM = "\ufeff"  # a few Looma records have a byte-order mark in their field names
 
 
@@ -27,7 +29,10 @@ class ResourceFailure(Exception):
 
 @dataclass(frozen=True)
 class Source:
-    """A file a resource may have: its path in Looma ("../content/...") and a label that names our copy ("en")."""
+    """A file a resource may have, and a label that names our copy ("en").
+
+    path is the file's path in Looma ("../content/...") or a document of its database (see document_source).
+    """
 
     path: str
     label: str
@@ -61,6 +66,26 @@ class ResourceType:
     metadata: Callable[[dict], dict]
 
 
+def document_source(collection: str, document_id: str) -> Source:
+    """The source of a resource Looma keeps in its database, such as a game. Our copy is a .json file."""
+    return Source(f"{DOCUMENT_PREFIX}{collection}/{document_id}", collection)
+
+
+def read_json(data: bytes, path: str) -> dict:
+    """The JSON object in a file.
+
+    Raises:
+        ResourceFailure: "unreadable_file".
+    """
+    try:
+        value = json.loads(data.decode("utf-8-sig"))
+    except ValueError as error:  # bad JSON or bad UTF-8
+        raise ResourceFailure("unreadable_file", f"{path}: {error}") from error
+    if not isinstance(value, dict):
+        raise ResourceFailure("unreadable_file", f"{path}: not a JSON object")
+    return value
+
+
 def plain_record(doc: dict) -> dict:
     """A Looma record with clean field names and its id as text."""
     record = {key.lstrip(BOM): value for key, value in doc.items()}
@@ -70,3 +95,8 @@ def plain_record(doc: dict) -> dict:
 def looma_metadata(record: dict) -> dict:
     """The metadata every type shares: title, subject, chapters, grades, file name and origin."""
     return {column: record.get(looma) for looma, column in LOOMA_FIELDS.items()}
+
+
+def item_metadata(record: dict, resource_type: str) -> dict:
+    """looma_metadata() plus the resource's id and type; every type except video starts its rows with this."""
+    return {"item_id": record["_id"], "resource_type": resource_type, **looma_metadata(record)}

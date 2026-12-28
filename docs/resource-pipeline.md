@@ -38,6 +38,11 @@ Keep the sample folder outside git: only the list belongs in the repository.
 | Type | Text used | Rows |
 |---|---|---|
 | `video` | the words of its captions (.srt or .vtt), without times and tags | one per caption language |
+| `wiki` | the article: headings, paragraphs, lists, tables, picture captions, formulas. Not the site notice, menus or fact boxes | one (English) |
+| `game` | each question with its right answer, or each matching pair. Not the wrong answers | one (language read from the text) |
+| `quiz` | each question with its right answer. Not the wrong answers | one (language read from the text) |
+| `lesson` | the text of its own slides. Not credits, notes for the teacher or the videos and pages it shows | one per language (Nepali is mostly an AI translation, see `translator`) |
+| `worksheet` | the printed text of the PDF, with broken Nepali letters repaired. A sheet that is only a picture fails with `needs_ocr` | one (language read from the text) |
 
 A type in the list without a module is counted as left out.
 
@@ -48,9 +53,9 @@ A type in the list without a module is counted as left out.
    | Function | Job |
    |---|---|
    | `accepts(record)` | is this Looma record of this type? |
-   | `sources(record)` | which files to download |
+   | `sources(record)` | which files to download, or which database document (`document_source()`) |
    | `clean(data, path)` | clean text, one item per language in the file |
-   | `metadata(record)` | the metadata columns; `looma_metadata()` gives the shared ones |
+   | `metadata(record)` | the metadata columns; `item_metadata()` gives the shared ones |
 
 2. Add it to `RESOURCE_TYPES` in `appai/common/resource_types/__init__.py`.
 3. Add its row to the table above.
