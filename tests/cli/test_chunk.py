@@ -45,6 +45,40 @@ class ChunkCliTest(unittest.TestCase):
         self.assertEqual(len(report["tokenizer_sha256"]), 64)
         self.assertEqual(len(report["inputs"][0]["sha256"]), 64)
 
+    def test_a_shared_set_is_named_and_measured_for_the_other_model(self):
+        code, _ = self.run_cli([page_row(), video_row()], "--write", "--run-id", "r", "--chunk-set", "corpus5-200",
+                               "--also-fits", f"horizon-mml-small-int8={self.tokenizer}")
+        _, report = self.read("r")
+        self.assertEqual((code, report["chunk_set"]), (0, "corpus5-200"))
+        fit = report["also_fits"]["horizon-mml-small-int8"]
+        # The video has 6 words and 2 full stops, plus 2 special tokens; 50 of the 512 tokens stay free for a header.
+        self.assertEqual((fit["largest"], fit["max_tokens"], fit["header_room"]), (10, 512, 50))
+        self.assertEqual(len(fit["tokenizer_sha256"]), 64)
+
+    def test_chunks_that_do_not_fit_the_other_model_stop_the_run(self):
+        words = " ".join(f"w{n}" for n in range(90))  # 92 tokens fit the 200 target; MiniLM has 128 - 50 = 78 free
+        with self.assertLogs("appai.cli.chunk", "ERROR") as logs:
+            code, _ = self.run_cli([page_row(text=words)], "--write", "--also-fits", f"minilm-l12={self.tokenizer}")
+        self.assertEqual((code, os.path.exists(self.out)), (2, False))
+        self.assertIn("1 of 1 chunks have over 78 tokens for minilm-l12 (largest 92", logs.output[0])
+
+    def test_without_the_new_options_the_report_says_so(self):
+        self.run_cli([page_row()], "--write", "--run-id", "r")
+        report = self.read("r")[1]
+        self.assertEqual((report["chunk_set"], report["also_fits"]), (None, {}))
+
+    def test_short_chunks_and_missing_metadata_are_reported(self):
+        long_text = " ".join(f"w{n}" for n in range(40)) + "."
+        complete = page_row(text=long_text, derived={"title_en": "Heredity", "main_subject": "science"})
+        self.run_cli([complete, page_row(item_id="c" * 24)], "--write", "--run-id", "r")
+        chunks, report = self.read("r")
+        # "passage", ":", "Cells", "divide", "." and 2 special tokens.
+        short = next(c for c in chunks if c["item_id"] == "c" * 24)
+        self.assertEqual(report["short_chunks"], [{"chunk_id": short["chunk_id"], "item_id": "c" * 24, "n_tokens": 7}])
+        self.assertEqual(report["counts"]["missing_metadata"], {"main_subject": 1})
+        self.assertEqual(report["counts"]["main_subject"], {"science": 1, "None": 1})
+        self.assertEqual(report["counts"]["sample_passed"], {"False": 2})
+
     def test_two_runs_have_the_same_content_hash(self):
         for run in ("r1", "r2"):
             self.run_cli([page_row(), video_row()], "--write", "--run-id", run)
@@ -72,7 +106,9 @@ class ChunkCliTest(unittest.TestCase):
         self.assertEqual(self.run_cli([page_row()], "--write", "--run-id", "../evil")[0], 2)
 
     def test_bad_settings_exit_2(self):
-        for extra in (["--target", "600"], ["--overlap", "500"], ["--tokenizer", "/nope.json"], ["--input", "/nope"]):
+        for extra in (["--target", "600"], ["--overlap", "500"], ["--tokenizer", "/nope.json"], ["--input", "/nope"],
+                      ["--chunk-set", "Has Spaces"], ["--also-fits", "mpnet"], ["--also-fits", "no-model=/t.json"],
+                      ["--also-fits", "mpnet=/nope.json"]):
             with self.subTest(extra):
                 self.assertEqual(self.run_cli([page_row()], *extra)[0], 2)
 

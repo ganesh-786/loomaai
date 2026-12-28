@@ -192,6 +192,46 @@ class PdfChunkTest(ChunkCase):
         self.assertEqual((m["grades"], m["subjects"], m["duplicate_group"], m["validation_flags"]),
                          ([10], [], None, []))
 
+    DERIVED = {"title_en": "Heredity", "title_np": "वंशानुक्रम", "main_subject": "science",
+               "main_subject_source": "chapter_id", "topics": ["Biology", "Evolution"],
+               "book_title_en": "Grade 10 Science", "book_title_np": "कक्षा 10 बिज्ञान", "chapter_no": 4,
+               "lesson_no": None, "content_source": None}
+
+    def test_the_clean_metadata_of_the_page_reaches_the_chunk(self):
+        item = pdf_item([(77, "Cells divide.")])
+        item.rows[0]["looma"].update(dn="Heredity  :", subjects=["english", "science"])
+        item.rows[0]["derived"] = self.DERIVED
+        m = self.chain().invoke(item)[0].metadata
+        self.assertEqual((m["title"], m["title_np"]), ("Heredity", "वंशानुक्रम"))  # tidied, not "Heredity  :"
+        self.assertEqual((m["main_subject"], m["main_subject_source"], m["topics"]),
+                         ("science", "chapter_id", ["Biology", "Evolution"]))
+        self.assertEqual((m["book_title"], m["book_title_np"], m["chapter_no"], m["lesson_no"], m["content_source"]),
+                         ("Grade 10 Science", "कक्षा 10 बिज्ञान", 4, None, None))
+        # The stored values stay next to the tidied ones.
+        self.assertEqual((m["subjects"], m["subject"]["key1"]), (["english", "science"], "Science"))
+
+    def test_rows_from_before_the_clean_metadata_keep_their_stored_title(self):
+        m = self.chain().invoke(pdf_item([(77, "Cells divide.")]))[0].metadata
+        self.assertEqual((m["title"], m["title_np"], m["main_subject"], m["topics"], m["chapter_no"]),
+                         ("Heredity", "वंशानुक्रम", None, [], None))
+        self.assertFalse(m["sample_passed"])
+
+    def test_sample_passed_needs_a_passed_check_on_every_page(self):
+        passed, failed = {"run": "T", "passed": True}, {"run": "U", "passed": False}
+        for checks, expected in (((passed, passed), True), ((passed, None), False), ((passed, failed), False)):
+            item = pdf_item([(1, "It has many"), (2, "parts inside.")])
+            for row, check in zip(item.rows, checks):
+                row["sample_check"] = check
+            m = self.chain().invoke(item)[0].metadata
+            with self.subTest(checks):
+                self.assertEqual((m["pdf_pages"], m["sample_passed"], m["checked"]), ([1, 2], expected, False))
+
+    def test_metadata_does_not_change_the_text_or_the_ids(self):
+        plain, rich = pdf_item([(77, "Cells divide.")]), pdf_item([(77, "Cells divide.")])
+        rich.rows[0]["derived"] = self.DERIVED
+        before, after = self.chain().invoke(plain)[0], self.chain().invoke(rich)[0]
+        self.assertEqual((before.id, before.page_content), (after.id, after.page_content))
+
 
 class PieceSizeTest(unittest.TestCase):
     class TrailingSpaceCounter:

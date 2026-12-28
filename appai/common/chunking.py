@@ -10,7 +10,8 @@ How: imported by appai/cli/chunk.py. LangChain's RecursiveCharacterTextSplitter 
     langchain-text-splitters 0.3.8 it returned -1 for 25-39% of 200/50 chunks (docs/chunk-index-pipeline.md).
 Inputs: SourceItem objects (chunk_sources.py) and the embedding model's tokenizer.json (local file).
 Outputs: Documents, schema looma.chunk/1 in metadata. PDF chunks also carry grades, subjects, duplicate_group and
-    validation_flags from the page records (Phase 2 Req 1, 2026-12-24); video chunks don't have them yet.
+    validation_flags from the page records (Phase 2 Req 1, 2026-12-24), and the page's tidied metadata: titles,
+    main_subject, topics, book, chapter number and content source (2026-12-28). Video chunks don't have them yet.
 Side effects: reads the tokenizer file. No network, no database.
 """
 
@@ -225,6 +226,20 @@ def _grade_set(looma: dict) -> list[int]:
     return list(range(low, high + 1)) if isinstance(low, int) and isinstance(high, int) else []
 
 
+def _page_metadata(row: dict) -> dict:
+    """The tidied metadata of a page's "derived" block (page_metadata.derived_fields), for filters and display.
+
+    A row written before the block existed (2026-12-28) keeps its stored titles; the rest is None or empty.
+    """
+    looma, derived = row["looma"], row.get("derived") or {}
+    return {"title": derived.get("title_en") or looma.get("dn"),
+            "title_np": derived.get("title_np") or looma.get("ndn"),
+            "main_subject": derived.get("main_subject"), "main_subject_source": derived.get("main_subject_source"),
+            "topics": derived.get("topics") or [], "book_title": derived.get("book_title_en"),
+            "book_title_np": derived.get("book_title_np"), "chapter_no": derived.get("chapter_no"),
+            "lesson_no": derived.get("lesson_no"), "content_source": derived.get("content_source")}
+
+
 def _chunker_name(version: str, config: ChunkConfig) -> str:
     return f"{version}:{config.model}:{config.target}/{config.overlap}"
 
@@ -246,13 +261,15 @@ def chunk_pdf(item: SourceItem, config: ChunkConfig, counter: TokenCounter) -> l
         checked = all(row.get("checked") is True for row in used)
         statuses = sorted({str(row.get("review_status")) for row in used if row.get("checked") is not True})
         documents.append(_document(item, _chunker_name(PDF_CHUNKER, config), text, number, len(pieces), counter, {
-            "ft": source.get("ft"), "title": looma.get("dn"), "title_np": looma.get("ndn"),
+            "ft": source.get("ft"), **_page_metadata(first),
             "ch_id": looma.get("ch_id") or [], "subject": looma.get("subject") or {}, **_grade(looma["grade"]),
             "file": source.get("file"), "file_sha256": source.get("file_sha256"), "pdf_pages": pages,
             "printed_pages": [row["source"].get("printed_page") for row in used],
             "text_methods": sorted({str(row.get("text_method")) for row in used}),
             "source_run_ids": sorted({str(row.get("run_id")) for row in used}),
             "checked": checked, "review_status": "approved" if checked else "+".join(statuses),
+            # A person's sample check of the transcript run, not of this chunk: "checked" stays the stronger claim.
+            "sample_passed": all((row.get("sample_check") or {}).get("passed") is True for row in used),
             # Phase 2 Req 1: grade set, subject from the textbook, language provenance, duplicate group (collapse
             # at query time) and the machine-check flags of every page the chunk uses.
             "grades": _grade_set(looma), "subjects": looma.get("subjects") or [],

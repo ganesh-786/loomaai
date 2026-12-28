@@ -4,7 +4,8 @@ For developers who build Looma's search index. After reading this, you can chunk
 extraction steps, embed the chunks, read the results, and tell why a row was rejected. Storing the
 vectors is in [qdrant.md](qdrant.md). Snapshots come in a later change.
 
-Last verified: 2026-11-30 on branch `feat/p5-10-chunk-embeddings` (based on 0771c3bd)
+Last verified: chunking on 2026-12-28 at b6269db8 plus the change that added `--chunk-set` and `--also-fits`; the
+embedding part on 2026-11-30 on branch `feat/p5-10-chunk-embeddings` (based on 0771c3bd)
 
 ## What it does
 
@@ -55,6 +56,8 @@ docker run --rm --network none -v "$PWD:/repo:ro" -v "$PWD/data/chunks:/out" -v 
 | `--profile` | required | `e5-small` (512 tokens, `passage: ` prefix) or `mpnet` (384 tokens). |
 | `--tokenizer` | required | That model's `tokenizer.json`. |
 | `--target`, `--overlap` | 200, 50 | Sizes in tokens, counted with prefix and special tokens. |
+| `--chunk-set` | none | Name of this set of chunks, such as `corpus5-200`. Recorded in the report. |
+| `--also-fits` | none | `<profile>=<tokenizer.json>` of another model that will embed these chunks. Repeatable. See [One set for two models](#one-set-for-two-models). |
 | `--write`, `--out`, `--run-id` | off, `data/chunks`, generated | Output. An existing run is never overwritten. |
 
 `CODE_COMMIT` (environment variable, default `unknown`) is recorded in the report. Exit codes: `0` done; `1` some rows
@@ -94,6 +97,49 @@ layer, catalog; LangChain's default separators, 200/50, e5-small tokenizer).
 `chunk_id` is a UUIDv5 of kind, item, language, chunker and sizes, chunk number and text, so the same input always
 gives the same ids. Changing how text is split means changing `pdf-v2` or `video-v2` in `appai/common/chunking.py`.
 
+## Metadata on a PDF chunk
+
+Each PDF chunk carries its page's tidied metadata (the `derived` block of [pdf-ingest.md](pdf-ingest.md#derived-block)),
+next to the stored values:
+
+| Chunk field | Meaning |
+|---|---|
+| `title`, `title_np` | The tidied titles. A page record from before 2026-12-28 gives its stored titles. |
+| `main_subject`, `main_subject_source` | The one subject for a filter. `subjects` still lists every linked chapter's subject. |
+| `topics` | Topic path, broad to narrow. |
+| `book_title`, `book_title_np`, `chapter_no`, `lesson_no` | A textbook chapter's place in its book. |
+| `content_source` | Where a PDF comes from, such as `PhET`. |
+| `sample_passed` | `true` when every page of the chunk comes from a transcript run that passed a person's sample check. `checked` still means that the pages themselves were approved. |
+
+The report counts `main_subject` and `sample_passed`, counts PDF chunks without a needed field (`missing_metadata`), and
+lists chunks under 30 tokens (`short_chunks`).
+
+## One set for two models
+
+Each model counts tokens differently. Cut separately, only 1,565 passages were the same for EmbeddingGemma 2 (4,270
+chunks) and Horizon (4,764), so a comparison would mix the model with the splitting. One shared set avoids that:
+
+```text
+pages ──► cut with --profile's counter ──► does every chunk fit each --also-fits model, with 50 tokens to spare?
+                                             yes ──► one chunk set, measured in report.json "also_fits"
+                                             no  ──► stop, exit code 2, nothing written
+```
+
+The 50 tokens are kept for a title, subject and topics header (at most 33 tokens on this content). The embedding step
+still refuses chunks cut for another model, so it needs a change before it can use a shared set.
+
+Sizes tried on 2026-12-28 with 1,479 pages (130 item editions), cut with EmbeddingGemma 2's counter. Horizon's limit is
+512 tokens, so 462 are available:
+
+| Target / overlap | Chunks | Largest for Horizon | Result |
+|---|---|---|---|
+| 200 / 50 | 4,270 | 302 | fits |
+| 300 / 75 | 2,858 | 458 | fits |
+| 400 / 100 | 2,156 | 591 | refused: 553 chunks over 462 tokens, 154 of them over 512 |
+
+On both sets that fit: no text lost, all 1,479 pages used, no item rejected, no needed field missing, and two runs gave
+the same hash. Which size finds better results is not measured yet.
+
 ## Why a row was rejected
 
 | Reason | Meaning |
@@ -132,7 +178,10 @@ hash. Between 15% and 27% of chunks end without a sentence end (headings and tab
   This happened on none of the pages above.
 - A word hyphenated across two pages keeps its hyphen (1 case in the pilot transcripts).
 - A caption or figure text at a page end can sit inside the sentence it interrupts.
-- Input is English today; the Devanagari danda ends a sentence, but no real Nepali pages were chunked.
+- A Nepali passage takes more tokens than an English one, so a Nepali chunk holds less text: a median of 79 words
+  against 124 at 200/50 (EmbeddingGemma 2, 2026-12-28).
+- A table over the target is split between rows, and the later chunks don't repeat its column names (22 of about 108
+  tables on 2026-12-28).
 
 # Embedding
 
