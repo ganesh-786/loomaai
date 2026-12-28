@@ -2,7 +2,7 @@
 
 What: for each given .vtt file in a local copy of Looma's content folder, finds its Looma video (activities, by exact
 file name and folder), reads the cues, cleans the text and writes one dataset.jsonl row per caption file in the
-shape of the existing video dataset (appai/common/video_captions_metadata.py LOOMA_FIELDS, plus video_id,
+shape of the existing video dataset (appai/common/looma_metadata.py LOOMA_FIELDS, plus video_id,
 source_file, text and review_status), with the caption's own language: <name>_np.vtt is "np", <name>.vtt is "en".
 Why: corpus v2 of the search evaluation adds Nepali captions of two heredity videos and English and Nepali captions
 of three other TED videos (docs/experiments/2026-12-09-corpus-v2-retrieval.md). The existing caption tools start from
@@ -33,7 +33,7 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
 from ..common.activity import PageSourceError, resolve_content_path
-from ..common.video_captions_metadata import LOOMA_FIELDS
+from ..common.looma_metadata import LOOMA_FIELDS
 from ..common.vtt_captions import CaptionError, caption_lang, caption_text, parse_vtt, video_name
 
 logger = logging.getLogger(__name__)
