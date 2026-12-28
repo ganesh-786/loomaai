@@ -139,7 +139,9 @@ def read_document(db, path: str) -> bytes | None:
 
 def fetch_one(row: dict, record: dict | None, base_url: str, folder: str | None, db,
               get: Callable[[str], bytes | None]) -> dict:
-    """Downloads one resource's files into folder and returns its manifest entry; with folder None, only checks it.
+    """Downloads one resource's files into folder and returns its manifest entry.
+
+    With folder None (dry run) it only checks the resource: database documents are read, files are not downloaded.
 
     Raises:
         ResourceFailure: "not_in_looma", "wrong_type", "no_files", or see content_url, download and read_document.
@@ -152,17 +154,23 @@ def fetch_one(row: dict, record: dict | None, base_url: str, folder: str | None,
     # A database document has no URL.
     wanted = [(source, None if source.path.startswith(DOCUMENT_PREFIX) else content_url(base_url, source.path))
               for source in kind.sources(record)]
-    files, sources = [], []
-    for source, url in wanted if folder else []:
+    files, sources, found = [], [], False
+    for source, url in wanted:
+        if url and not folder:  # only a download could tell whether the file exists
+            found = True
+            continue
         data = get(url) if url else read_document(db, source.path)
         if data is None:
+            continue
+        found = True
+        if not folder:
             continue
         file = f"{kind.folder}/{row['id']}.{source.label}{os.path.splitext(source.path)[1] if url else '.json'}"
         with open(os.path.join(folder, file), "wb") as handle:
             handle.write(data)
         files.append(file)
         sources.append(source.path)
-    if folder and not files:
+    if not found:
         raise ResourceFailure("no_files", ", ".join(source.path for source, _ in wanted))
     return {**row, "files": files, "source": sources, "looma_record": record}
 

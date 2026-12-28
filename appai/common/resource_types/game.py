@@ -17,14 +17,38 @@ def sources(record: dict) -> list[Source]:
     return [document_source("games", record["mongoID"])]
 
 
+def _is_plain(value: object) -> bool:
+    return isinstance(value, (str, int, float)) and not isinstance(value, bool)
+
+
 def _questions(game: dict, path: str) -> list[tuple]:
-    """The game's (question, right answer, wrong answers)."""
+    """The game's (question, right answer, wrong answers).
+
+    The shape decides, not presentation_type: Looma has a matching game that is labelled "multiple choice".
+
+    Raises:
+        ResourceFailure: "bad_game".
+    """
     prompts, responses = game.get("prompts"), game.get("responses")
     if isinstance(prompts, list) and all(isinstance(prompt, dict) for prompt in prompts):
-        return [(prompt.get("question"), prompt.get("correctAns"), prompt.get("wrongAns") or []) for prompt in prompts]
-    if isinstance(prompts, list) and isinstance(responses, list) and len(prompts) == len(responses):
+        questions = []
+        for number, prompt in enumerate(prompts, start=1):
+            question, answer = prompt.get("question"), prompt.get("correctAns")
+            if isinstance(answer, list) and len(answer) == 1:  # one Looma game has its right answer in a list
+                answer = answer[0]
+            if not all(_is_plain(value) and str(value).strip() for value in (question, answer)):
+                raise ResourceFailure("bad_game", f"{path}: question {number} needs a text and a right answer")
+            others = prompt.get("wrongAns")
+            if others is None or isinstance(others, str):  # a single text is one answer, not a list of letters
+                others = [others] if others and others.strip() else []
+            if not (isinstance(others, list) and all(map(_is_plain, others))):
+                raise ResourceFailure("bad_game", f"{path}: the wrong answers of question {number} are not a list")
+            questions.append((question, answer, others))
+        return questions
+    if (isinstance(prompts, list) and isinstance(responses, list) and len(prompts) == len(responses)
+            and all(map(_is_plain, prompts + responses))):
         return [(prompt, response, []) for prompt, response in zip(prompts, responses)]
-    raise ResourceFailure("bad_game", f"{path}: needs questions, or two lists of the same length")
+    raise ResourceFailure("bad_game", f"{path}: needs questions, or two lists of plain values of the same length")
 
 
 def clean(data: bytes, path: str) -> list[CleanText]:
