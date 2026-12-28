@@ -233,6 +233,72 @@ class PdfChunkTest(ChunkCase):
         self.assertEqual((before.id, before.page_content), (after.id, after.page_content))
 
 
+class TableHeaderTest(ChunkCase):
+    """A chunk with table rows but not their column names carries the names in table_header."""
+
+    HEADER = "No; Name; Work"
+    ROWS = [f"{n}; bee{n}; does job number {n} for the hive" for n in range(1, 9)]
+
+    def item(self, header_source="first_row", header=HEADER, with_tables=True):
+        text = "Bees share work.\n" + "\n".join([self.HEADER, *self.ROWS])
+        item = pdf_item([(77, text)])
+        if with_tables:
+            item.rows[0]["tables"] = [{"start": 17, "end": len(text), "rows": 9, "columns": 3, "header": header,
+                                       "header_source": header_source}]
+        return item
+
+    def check(self, documents, with_header, without_rows=(None, None)):
+        """Each chunk with rows but not the header line must have with_header; the others without_rows."""
+        lacking = 0
+        for document in documents:
+            lines = document.page_content.split("\n")
+            lacks = any("; bee" in line for line in lines) and self.HEADER not in lines
+            lacking += lacks
+            self.assertEqual((document.metadata["table_header"], document.metadata["table_header_source"]),
+                             with_header if lacks else without_rows, document.page_content)
+        self.assertGreater(lacking, 1)
+
+    def test_later_chunks_of_a_split_table_get_its_header(self):
+        self.check(self.chain().invoke(self.item()), (self.HEADER, "first_row"))
+
+    def test_text_and_ids_do_not_change(self):
+        plain, marked = (self.chain().invoke(self.item(with_tables=flag)) for flag in (False, True))
+        self.assertEqual([(d.id, d.page_content) for d in plain], [(d.id, d.page_content) for d in marked])
+
+    def test_a_table_without_header_says_so(self):
+        documents = self.chain().invoke(self.item("no_header", None))
+        self.assertEqual([(d.metadata["table_header"], d.metadata["table_header_source"]) for d in documents],
+                         [(None, "no_header" if ";" in d.page_content else None) for d in documents])
+
+    def test_a_table_on_the_second_page_of_a_sentence_is_found(self):
+        item = pdf_item([(1, "The bees of the hive do"), (2, "work.\n" + "\n".join([self.HEADER, *self.ROWS]))])
+        item.rows[1]["tables"] = [{"start": 6, "end": len(item.rows[1]["text"]), "rows": 9, "columns": 3,
+                                   "header": self.HEADER, "header_source": "first_row"}]
+        documents = self.chain().invoke(item)
+        self.assertEqual(documents[0].metadata["pdf_pages"], [1, 2])
+        self.check(documents, (self.HEADER, "first_row"))
+
+    def test_an_unclear_position_is_said_not_guessed(self):
+        # Every row is the same, so a chunk of rows fits in more than one place.
+        text = "\n".join([self.HEADER] + ["x; y; z z z z"] * 20)
+        item = pdf_item([(77, text)])
+        plain = self.chain().invoke(item)
+        item.rows[0]["tables"] = [{"start": 0, "end": len(text), "rows": 21, "columns": 3, "header": self.HEADER,
+                                   "header_source": "first_row"}]
+        documents = self.chain().invoke(item)
+        self.assertEqual([d.id for d in documents], [d.id for d in plain])  # still chunked, nothing rejected
+        self.assertEqual({(d.metadata["table_header"], d.metadata["table_header_source"]) for d in documents},
+                         {(None, "position_unknown")})
+
+    def test_rows_from_before_tables_were_recorded_have_no_header(self):
+        for tables in ("absent", None, []):
+            item = self.item(with_tables=False)
+            if tables != "absent":
+                item.rows[0]["tables"] = tables
+            with self.subTest(tables):
+                self.assertEqual({d.metadata["table_header_source"] for d in self.chain().invoke(item)}, {None})
+
+
 class PieceSizeTest(unittest.TestCase):
     class TrailingSpaceCounter:
         """Counts a trailing space as a token, as e5's tokenizer does."""

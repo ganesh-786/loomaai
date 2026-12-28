@@ -4,7 +4,7 @@ For developers who build Looma's search index. After reading this, you can chunk
 extraction steps, embed the chunks, read the results, and tell why a row was rejected. Storing the
 vectors is in [qdrant.md](qdrant.md). Snapshots come in a later change.
 
-Last verified: chunking on 2026-12-28 at b6269db8 plus the change that added `--chunk-set` and `--also-fits`; the
+Last verified: chunking on 2026-12-28 at 05f99fd5 plus the change that added `table_header`; the
 embedding part on 2026-11-30 on branch `feat/p5-10-chunk-embeddings` (based on 0771c3bd)
 
 ## What it does
@@ -111,8 +111,44 @@ next to the stored values:
 | `content_source` | Where a PDF comes from, such as `PhET`. |
 | `sample_passed` | `true` when every page of the chunk comes from a transcript run that passed a person's sample check. `checked` still means that the pages themselves were approved. |
 
-The report counts `main_subject` and `sample_passed`, counts PDF chunks without a needed field (`missing_metadata`), and
-lists chunks under 30 tokens (`short_chunks`).
+| `table_header`, `table_header_source` | Column names that the chunk's table rows lack, and why. See [Tables](#tables). |
+
+The report counts `main_subject`, `sample_passed` and `table_header_source`, counts PDF chunks without a needed field
+(`missing_metadata`), and lists chunks under 30 tokens (`short_chunks`).
+
+## Tables
+
+A table over the target is split, and its later chunks hold rows without column names. Such a chunk carries the names in
+`table_header`:
+
+```text
+page 373   Atomic Number; Elements; Symbol; ...      the header
+page 374   10; Neon; Ne; 2; 8; ; ; 1s², 2s²2p⁶       this chunk's text, an exact quote of the page
+           table_header        = "Atomic Number; Elements; Symbol; ..."
+           table_header_source = "previous_page"
+```
+
+The header is a separate field, not part of `text`, so chunk texts and ids are the same with and without it. The ingest
+finds the tables and headers ([pdf-ingest.md](pdf-ingest.md#tables)). The embedding step doesn't use the field yet.
+
+| `table_header_source` | Meaning | `table_header` |
+|---|---|---|
+| `first_row` | The table's first row. | the header |
+| `previous_page` | The table started on the page before. | the header |
+| `no_header` | The table has no column names, such as the periodic table. | `null` |
+| `too_long` | Chunk and header don't fit every model with 50 tokens to spare. | `null` |
+| `position_unknown` | Rows repeat, so the chunk's place in the page is unclear. It is never guessed. | `null` |
+| `null` | The chunk has no table rows, or already has their header. | `null` |
+
+Checked on 2026-12-28 with 1,479 pages and 228 tables:
+
+| Target / overlap | Tables with rows cut off from their column names | Chunks given a header | Left out as too long | Largest chunk with header, for Horizon |
+|---|---|---|---|---|
+| 200 / 50 | 53 | 63 | 0 | 415 of 512 tokens |
+| 300 / 75 | 30 | 30 | 1 | 417 of 512 tokens |
+
+One reader compared the 59 headers behind these numbers with their rows and found none wrong. A second person's check is
+still open. Whether the header improves search is not measured yet.
 
 ## One set for two models
 
@@ -180,8 +216,9 @@ hash. Between 15% and 27% of chunks end without a sentence end (headings and tab
 - A caption or figure text at a page end can sit inside the sentence it interrupts.
 - A Nepali passage takes more tokens than an English one, so a Nepali chunk holds less text: a median of 79 words
   against 124 at 200/50 (EmbeddingGemma 2, 2026-12-28).
-- A table over the target is split between rows, and the later chunks don't repeat its column names (22 of about 108
-  tables on 2026-12-28).
+- A long table row can be cut in the middle: 12 chunks at 200/50 and 7 at 300/75 start inside a row (2026-12-28).
+- Only transcripts mark their tables. The 103 PDF pages read from the text layer can hold tables without a
+  `table_header`.
 
 # Embedding
 

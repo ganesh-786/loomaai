@@ -12,6 +12,7 @@ Inputs: SourceItem objects (chunk_sources.py) and the embedding model's tokenize
 Outputs: Documents, schema looma.chunk/1 in metadata. PDF chunks also carry grades, subjects, duplicate_group and
     validation_flags from the page records (Phase 2 Req 1, 2026-12-24), and the page's tidied metadata: titles,
     main_subject, topics, book, chapter number and content source (2026-12-28). Video chunks don't have them yet.
+    A PDF chunk with table rows but not their column names has the names in table_header, never in its text.
 Side effects: reads the tokenizer file. No network, no database.
 """
 
@@ -27,6 +28,7 @@ from tokenizers import Tokenizer
 
 from .chunk_sources import PDF, VIDEO, SourceItem
 from .page_metadata import item_grade, normalize_ch_ids
+from .table_headers import POSITION_UNKNOWN, missing_header
 
 SCHEMA = "looma.chunk/1"
 PDF_CHUNKER, VIDEO_CHUNKER = "pdf-v2", "video-v2"   # change when the splitting changes: it is part of every id
@@ -200,6 +202,22 @@ def _chunk_pages(segment: Segment, chunks: list[str]) -> list[list[int]]:
     return pages
 
 
+def _table_headers(segment: Segment, chunks: list[str], rows: dict[int, dict]) -> list[tuple[str | None, str | None]]:
+    """For each chunk of the segment, the table header it lacks and where that came from (table_headers.py)."""
+    tables = [{**table, "start": table["start"] + page_start, "end": table["end"] + page_start}
+              for page, page_start, _ in segment.page_spans for table in rows[page].get("tables") or []
+              if table["start"] is not None]
+    if not tables:
+        return [(None, None)] * len(chunks)
+    try:
+        spans = locate(segment.text, chunks)
+    except ChunkError:   # rows repeat, so a chunk fits in two places: say so instead of guessing or losing the item
+        return [(None, POSITION_UNKNOWN)] * len(chunks)
+    return [missing_header(segment.text, start + len(chunk) - len(chunk.lstrip()),
+                           end - len(chunk) + len(chunk.rstrip()), tables)
+            for chunk, (start, end) in zip(chunks, spans)]
+
+
 def _document(item: SourceItem, chunker: str, text: str, number: int, count: int, counter: TokenCounter,
               metadata: dict) -> Document:
     tokens = counter.full(text)
@@ -253,10 +271,11 @@ def chunk_pdf(item: SourceItem, config: ChunkConfig, counter: TokenCounter) -> l
     for segment in pdf_segments(item.rows):
         chunks = _split(segment.text, PDF_SEPARATORS, config, counter)
         # A piece of only whitespace is dropped after the page lookup, which needs every piece.
-        pieces += [(chunk.strip(), pages) for chunk, pages in zip(chunks, _chunk_pages(segment, chunks))
-                   if chunk.strip()]
+        pieces += [(chunk.strip(), pages, header)
+                   for chunk, pages, header in zip(chunks, _chunk_pages(segment, chunks),
+                                                   _table_headers(segment, chunks, rows)) if chunk.strip()]
     documents = []
-    for number, (text, pages) in enumerate(pieces, start=1):
+    for number, (text, pages, (table_header, header_source)) in enumerate(pieces, start=1):
         used = [rows[page] for page in pages]
         checked = all(row.get("checked") is True for row in used)
         statuses = sorted({str(row.get("review_status")) for row in used if row.get("checked") is not True})
@@ -275,6 +294,7 @@ def chunk_pdf(item: SourceItem, config: ChunkConfig, counter: TokenCounter) -> l
             "grades": _grade_set(looma), "subjects": looma.get("subjects") or [],
             "subject_source": looma.get("subject_source"), "lang_source": looma.get("lang_source"),
             "duplicate_group": first.get("duplicate_group"),
+            "table_header": table_header, "table_header_source": header_source,
             "validation_flags": sorted({flag for row in used
                                         for flag in (row.get("validation") or {}).get("flags", [])})}))
     return documents

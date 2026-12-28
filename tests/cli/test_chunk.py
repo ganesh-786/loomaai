@@ -5,6 +5,7 @@ import io
 import json
 import os
 import unittest
+from unittest import mock
 
 from appai.cli.chunk import main
 from tests.chunk_support import make_tokenizer_file, page_row, video_row, write_jsonl
@@ -78,6 +79,31 @@ class ChunkCliTest(unittest.TestCase):
         self.assertEqual(report["counts"]["missing_metadata"], {"main_subject": 1})
         self.assertEqual(report["counts"]["main_subject"], {"science": 1, "None": 1})
         self.assertEqual(report["counts"]["sample_passed"], {"False": 2})
+
+    def table_page(self, header):
+        text = "\n".join([header] + [" ".join(f"r{n}w{k}" for k in range(20)) for n in range(15)])
+        return page_row(text=text, tables=[{"start": 0, "end": len(text), "rows": 16, "columns": 1, "header": header,
+                                            "header_source": "first_row"}])
+
+    def test_table_headers_are_counted_and_the_text_is_unchanged(self):
+        self.run_cli([self.table_page("Names of the bees")], "--write", "--run-id", "r")
+        chunks, report = self.read("r")
+        self.assertEqual([c["table_header"] for c in chunks], [None] + ["Names of the bees"] * (len(chunks) - 1))
+        self.assertNotIn("Names", chunks[1]["text"])
+        self.assertEqual(report["counts"]["table_header"], {"first_row": len(chunks) - 1})
+
+    def test_a_header_that_does_not_fit_a_model_is_left_out_and_counted(self):
+        # 200-token chunks plus a 150-token header: over the 312 tokens that a 362-token limit leaves free.
+        long_header = " ".join(f"h{n}" for n in range(150))
+        with mock.patch.dict("appai.cli.chunk.PROFILES", {"horizon-mml-small-int8": (362, "")}):
+            code, _ = self.run_cli([self.table_page(long_header)], "--write", "--run-id", "r",
+                                   "--also-fits", f"horizon-mml-small-int8={self.tokenizer}")
+        chunks, report = self.read("r")
+        left_out = [c for c in chunks if c["table_header_source"] == "too_long"]
+        self.assertEqual(code, 0)
+        self.assertTrue(left_out)
+        self.assertEqual({c["table_header"] for c in left_out}, {None})
+        self.assertEqual(report["counts"]["table_header"]["too_long"], len(left_out))
 
     def test_two_runs_have_the_same_content_hash(self):
         for run in ("r1", "r2"):

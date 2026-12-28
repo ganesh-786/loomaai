@@ -3,7 +3,7 @@
 For developers who build Looma's search index. After reading this, you can run the page-level PDF ingest, read its
 output, and tell why a page or an item was skipped.
 
-Last verified: 2026-12-28 at 0ef8d41b plus the change that added `derived` and `sample_check`, by running the unit
+Last verified: 2026-12-28 at 05f99fd5 plus the change that added `tables`, by running the unit
 tests, the 10S04 pilot integration test, the six maths chapters (299 pages with their 2 linked PDFs) and the Phase 2
 items of [experiments/2026-12-24-ocr-fallback-nepali-textbooks.md](experiments/2026-12-24-ocr-fallback-nepali-textbooks.md)
 (1,180 pages). The text of all 1,479 pages was the same as in the runs of 2026-12-26.
@@ -175,12 +175,13 @@ answer sheet: "24 of 24 marked: 23 correct, 1 wrong" ──► every page of tha
 | `sample_check` | The [sample check](#sample-checks) of the page's transcript run (`run`, `pages_checked`, `pages_correct`, `passed`, `evidence`, `evidence_sha256`), or `null`. |
 | `cleaning` | Text layer: `lines_removed`, `hyphens_joined`, `hyphens_kept`, and `ocr_fragments` (C5) or `low_devanagari` (C6) when a rule emptied the layer. `short_lines_kept` marks a digital page that looks like C5 scraps but keeps its text. OCR text: also `ocr` (`lines_removed`, `garbage_lines_dropped`). Transcript: `markers`, a count per marker type. |
 | `quality` | `chars` and `words` of `text`. |
+| `tables` | The tables of a transcript page, in page order: see [Tables](#tables). `[]` when it has none, `null` for a text-layer or OCR page, where tables aren't marked. |
 | `text_check` | For a text-layer or OCR page in `en`/`np`: the [OCR fallback](#ocr-fallback) decision (`trigger`, `reason`, `used`, `variant`, the known-word stats of the layer and of each OCR variant, and `ocr_source` when OCR was used). `null` for a transcript page. |
 | `duplicate_group` | `dup:<lang>:<item id>` shared by items of one language with nearly the same text, or `null`. Nothing is dropped; search can collapse a group. |
 | `validation` | Machine checks: `status` (`passed` or `flagged`) and `flags` (`empty_text`, `ocr_fragments`, `low_devanagari`, `ocr_text`, `text_layer_garbage`, `text_layer_cut_off`, and the `looma.issues` codes). Not a person's review: that is `checked`. |
 
 The schema stays `looma.pdf_page/1`: the fields added on 2026-12-24 and 2026-12-28 are additive, and the chunker reads
-rows with and without them. The chunker doesn't copy `derived` or `sample_check` into chunks yet.
+rows with and without them.
 
 ## Run report (`report.json`)
 
@@ -197,7 +198,7 @@ pairs (`duplicate_rules`, `duplicate_pairs`), one entry per item and language wi
 (`metadata_issues`), textbook prefixes left out of the subject map (`subject_map_problems`), and counts of
 `text_check` reasons and triggers, `validation` status and flags, `item_issues` (per item), `lang_source`,
 `subject_source` and `duplicate_groups`. Since 2026-12-28 it also holds the `sample_checks` used and counts of
-`sample_check`, `main_subject` and `main_subject_source`.
+`sample_check`, `main_subject`, `main_subject_source` and `tables` (per `header_source`).
 
 ## OCR fallback
 
@@ -275,6 +276,21 @@ Transcripts (one page at a time: C1, then M1-M9, then C4):
 
 Markers are resolved innermost first, because cut-off labels sit inside figure text. Unpaired block tags and
 unbalanced brackets are counted (`unpaired_block_tag`, `unbalanced_bracket`) so a reviewer can find them.
+
+## Tables
+
+Rule M4 turns a table into plain lines, so `tables` records what the text no longer shows. Each entry has `start` and
+`end` (characters of `text`), `rows`, `columns`, `header` and `header_source`:
+
+| `header_source` | When |
+|---|---|
+| `previous_page` | The table opens the page, only pictures follow the last table of the page before, and both have the same number of columns. The header is that table's. |
+| `no_header` | The first row has a gap between filled cells or holds only numbers, the table continues one without a header, or a person found the first row to be data (`NOT_A_HEADER` in `appai/common/table_headers.py`). |
+| `first_row` | Every other table. |
+| `position_unknown` | The table wasn't found in the cleaned text. `start`, `end` and `header` are `null`. |
+
+On the 1,479 pages of 2026-12-28: 228 tables, 209 `first_row`, 12 `previous_page`, 7 `no_header`, 0 `position_unknown`.
+To correct a wrong header, add the table to `NOT_A_HEADER` with a comment that says who found it and when.
 
 ## Looma metadata
 
