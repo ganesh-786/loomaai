@@ -19,7 +19,10 @@ LINE_TAGS = ("address", "article", "blockquote", "caption", "center", "dd", "div
              "h3", "h4", "h5", "h6", "hr", "li", "ol", "p", "pre", "section", "table", "tr", "ul")
 CELL_TAGS = ("td", "th")
 CELL_MARK = " | "
-POWER = re.compile(r"[+\-−–]?\d+[+\-−–]?")  # 3, −2, 2+
+SIGN = r"[+\-−–]"
+NUMBER = r"\d+(?:\.\d+)?"
+POWER = re.compile(rf"{SIGN}?(?:{NUMBER}(?:/{NUMBER})?|\d+\^{SIGN}?\d+){SIGN}?")  # 3, −2, 2+, 2.5, 1/3, 10^-3
+SPACE_IN_POWER = re.compile(rf"(?<={SIGN}|/)\s+|\s+(?={SIGN}|/)")  # "− 2/3"
 
 
 def parse_html(data: bytes | str) -> BeautifulSoup:
@@ -36,10 +39,12 @@ def html_lines(root: Tag) -> str:
         elif not node.find_parent("pre"):
             node.replace_with(NavigableString(re.sub(r"\s+", " ", node)))
     for tag in root.find_all("br"):
-        tag.replace_with("\n")
-    for tag in root.find_all("sup"):  # 10³ must not become 103
-        if POWER.fullmatch(tag.get_text().strip()):
-            tag.insert(0, "^")
+        cell = tag.find_parent(CELL_TAGS)  # a cell stays on its row's line, unless it holds a table of its own
+        tag.replace_with(" " if cell and not cell.find(CELL_TAGS) else "\n")
+    for tag in reversed(root.find_all("sup")):  # 10³ must not become 103; a power inside a power comes first
+        power = SPACE_IN_POWER.sub("", tag.get_text().strip())
+        if POWER.fullmatch(power):  # letters stay as they are: "n" may be a power, but "th" or "a" (a note) is not
+            tag.string = f"^({power})" if "/" in power or "^" in power else f"^{power}"
     for cell in root.find_all(CELL_TAGS):
         for block in cell.find_all((*LINE_TAGS, "br")):  # a cell stays on its row's line
             if not block.find(CELL_TAGS) and block.name != "table":
