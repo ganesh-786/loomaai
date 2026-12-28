@@ -179,7 +179,7 @@ class PilotIngestTest(unittest.TestCase):
                 self.assertEqual(set(record["looma"]), {"ch_id", "dn", "ndn", "lang", "subject", "grade",
                                                         "linked_chapter_grades", "grades", "grades_source", "subjects",
                                                         "subject_source", "lang_source", "lang_raw", "issues"})
-                self.assertLessEqual({"duplicate_group", "validation"}, set(record))
+                self.assertLessEqual({"duplicate_group", "text_check", "validation"}, set(record))
                 self.assertRegex(record["source"]["file_sha256"], r"^[0-9a-f]{64}$")
                 self.assertIn(record["review_status"], ("unchecked", "unreviewed", "approved"))
 

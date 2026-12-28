@@ -11,9 +11,12 @@ import os
 import unittest
 from unittest import mock
 
+import fitz
 from bson import ObjectId
 
 from appai.cli import ingest_pdfs
+from appai.common.activity import is_scanned_page
+from appai.common.ocr_text import OCR_SCHEMA
 from tests.support import FakeDb, WriteAttempted, make_pdf, temp_dir, write_file, write_transcript_run
 
 FOOTER = "Science and Technology, Grade 10"
@@ -47,6 +50,16 @@ def textbook_pdf() -> bytes:
 def guide_pdf() -> bytes:
     lines = ["Gene expression starts here.", "Transcription factors bind.", "Proteins are made."]
     return make_pdf([[line, "Rouinfar & Dalton, December 2017"] for line in lines])
+
+
+def scanned(pdf: bytes) -> bytes:
+    """The same PDF with a picture over each whole page, as in Looma's scanned books: scan plus an OCR text layer."""
+    document = fitz.open(stream=pdf, filetype="pdf")
+    picture = fitz.Pixmap(fitz.csGRAY, fitz.IRect(0, 0, 8, 8))
+    picture.clear_with(255)
+    for page in document:
+        page.insert_image(page.rect, pixmap=picture, keep_proportion=False, overlay=False)
+    return document.tobytes()
 
 
 class IngestCliTest(unittest.TestCase):
@@ -259,7 +272,7 @@ class IngestNepaliTest(unittest.TestCase):
 
     def test_a_page_of_ocr_scraps_keeps_its_record_but_not_its_text(self):
         scraps = ["ae", "ff", "SF", "छि"] * 6
-        write_file(self.content, "PhET/np.pdf", make_pdf([["Nepali guide page one"], scraps]))
+        write_file(self.content, "PhET/np.pdf", scanned(make_pdf([["Nepali guide page one"], scraps])))
         code, records, report = self.run_cli("--activity-id", str(NEPALI_PDF["_id"]), "--lang", "np")
         self.assertEqual(code, 0)
         first, second = records
@@ -270,6 +283,28 @@ class IngestNepaliTest(unittest.TestCase):
         self.assertEqual(report["ocr_fragment_pages"], [{"item_id": str(NEPALI_PDF["_id"]), "pdf_page": 2,
                                                          "lines": 24, "short_lines": 24}])
         self.assertEqual(report["empty_pages"][0]["pdf_page"], 2)  # the chunker skips it like any empty page
+
+    # A Grade 5 maths page: angle names and part letters on their own lines around real sentences (5M01, 2026-12-26).
+    MATHS_PAGE = ["Find the measure of each angle given below using protractor:", *"ABCXYZPQRLMN", "a)", "b)", "c)",
+                  "(i)", "(ii)", "Therefore the angle ABC is 45 degrees.", "Measure the angles and write them down.",
+                  "Compare your answer with your friends."]
+
+    def test_a_digital_maths_page_keeps_its_text_and_says_the_rule_was_not_applied(self):
+        write_file(self.content, "PhET/guide.pdf", make_pdf([["Angles"], self.MATHS_PAGE]))
+        code, records, report = self.run_cli("--activity-id", str(GUIDE["_id"]), "--lang", "en")
+        self.assertEqual(code, 0)
+        self.assertIn("Therefore the angle ABC is 45 degrees.", records[1]["text"])
+        self.assertNotIn("ocr_fragments", records[1]["cleaning"])
+        self.assertEqual(records[1]["cleaning"]["short_lines_kept"], {"lines": 21, "short_lines": 17})
+        self.assertNotIn("short_lines_kept", records[0]["cleaning"])
+        self.assertEqual((report["counts"]["ocr_fragment_pages"], report["counts"]["short_line_pages_kept"]), (0, 1))
+        self.assertEqual(report["short_line_pages_kept"], [{"item_id": str(GUIDE["_id"]), "pdf_page": 2,
+                                                            "lines": 21, "short_lines": 17}])
+
+    def test_the_same_page_as_a_scan_is_still_emptied(self):
+        write_file(self.content, "PhET/guide.pdf", scanned(make_pdf([["Angles"], self.MATHS_PAGE])))
+        _, records, report = self.run_cli("--activity-id", str(GUIDE["_id"]), "--lang", "en")
+        self.assertEqual((records[1]["text"], report["counts"]["ocr_fragment_pages"]), ("", 1))
 
     # Latin junk of 120 letters: on a Nepali page it is OCR of the wrong script (C6), on an English page it is text.
     LATIN_JUNK = ["bar jo nape eea ae Age baer as", "Es ft wi hacer eed iene Loner we",
@@ -298,8 +333,49 @@ class IngestNepaliTest(unittest.TestCase):
         self.assertEqual((report["counts"]["low_devanagari_pages"], report["low_devanagari_pages"]), (0, []))
 
 
-# 25 distinct words: pages 1 and 3 of the plants guide hold all of them in different lines, so none becomes a
-# running line; page 2 is a picture with no text layer.
+class SingleChapterFileTest(unittest.TestCase):
+    """A chapter whose whole book is absent is read from content/chapters/ (the maths chapters, 2026-12-26)."""
+
+    def test_only_the_chapter_file_is_read_and_printed_pages_are_still_found(self):
+        content, out = temp_dir(self), temp_dir(self)
+        chapter = make_pdf([[f"Heredity part {n}", f"{BODIES[n]}.", f"{FOOTER} {n + 72}"] for n in range(3)])
+        write_file(content, "chapters/Class10/Science/en/10S04.pdf", chapter)
+        db = FakeDb(activities=[CHAPTER_ITEM], chapters=[CHAPTER_ROW], textbooks=[TEXTBOOK])
+        code = ingest_pdfs.run(ingest_pdfs.parse_args(["--content-dir", content, "--out", out, "--run-id", "one",
+                                                       "--ch-id", "10S04", "--write"]), db)
+        with open(os.path.join(out, "one", "pages.jsonl"), encoding="utf-8") as handle:
+            records = [json.loads(line) for line in handle]
+        self.assertEqual(code, 0)
+        self.assertEqual({r["source"]["file"] for r in records}, {"chapters/Class10/Science/en/10S04.pdf"})
+        self.assertEqual([r["source"]["pdf_page"] for r in records], [1, 2, 3])  # pages of that file, for links
+        self.assertEqual([r["source"]["printed_page"] for r in records], [72, 73, 74])
+        self.assertTrue(all(FOOTER not in r["text"] for r in records))
+
+
+class ScannedPageTest(unittest.TestCase):
+    """is_scanned_page: a page-size picture or Tesseract's invisible font; anything else is a digital page."""
+
+    def test_a_plain_text_page_is_digital(self):
+        self.assertFalse(is_scanned_page(make_pdf([["Angles"]]), 1))
+
+    def test_a_page_size_picture_means_scanned(self):
+        self.assertTrue(is_scanned_page(scanned(make_pdf([["Angles"]])), 1))
+
+    def test_the_invisible_ocr_font_means_scanned(self):
+        document = fitz.open(stream=make_pdf([["Angles"]]), filetype="pdf")
+        document.xref_set_key(document[0].get_fonts()[0][0], "BaseFont", "/GlyphLessFont")
+        self.assertTrue(is_scanned_page(document.tobytes(), 1))
+
+    def test_a_figure_on_a_digital_page_does_not_make_it_a_scan(self):
+        document = fitz.open(stream=make_pdf([["Angles"]]), filetype="pdf")
+        picture = fitz.Pixmap(fitz.csGRAY, fitz.IRect(0, 0, 8, 8))
+        picture.clear_with(255)
+        document[0].insert_image(fitz.Rect(72, 200, 400, 500), pixmap=picture, keep_proportion=False)
+        self.assertFalse(is_scanned_page(document.tobytes(), 1))
+
+
+# 25 distinct words: pages 1 and 3 of the plants guide hold all of them in different lines, so they form the
+# English lexicon (a word on 2+ pages) without becoming a running line; page 2 is a picture with no text layer.
 VOCAB = ("photosynthesis chlorophyll sunlight carbon dioxide oxygen glucose leaves stomata energy plants water roots "
          "stems flowers seeds pollen insects animals forest rivers mountains valleys clouds weather").split()
 PLANTS = {"_id": ObjectId("000000000000000000000004"), "ft": "pdf", "fp": "../content/PhET/", "fn": "plants.pdf",
@@ -313,7 +389,7 @@ def plants_pdf() -> bytes:
 
 
 class IngestFixesTest(unittest.TestCase):
-    """Phase 2 Requirement 1 fixes: grade set (1), language (2), subject (5), duplicates (4), validation (7)."""
+    """Phase 2 Requirement 1 fixes: OCR fallback (6), grade set (1), language (2), subject (5), duplicates (4)."""
 
     def setUp(self):
         self.content = temp_dir(self)
@@ -334,10 +410,48 @@ class IngestFixesTest(unittest.TestCase):
         with open(os.path.join(folder, "report.json"), encoding="utf-8") as handle:
             return code, records, json.load(handle)
 
-    def test_an_empty_page_is_flagged(self):
+    def ocr_run(self) -> str:
+        sha = hashlib.sha256(self.plants).hexdigest()
+        folder = os.path.join(temp_dir(self), "ocr-test")
+        os.makedirs(folder)
+        header = {"schema": OCR_SCHEMA, "run_id": "ocr-test", "engine": {"name": "tesseract", "version": "5.5.0"},
+                  "inputs": [{"file": "PhET/plants.pdf", "sha256": sha}]}
+        row = {"file": "PhET/plants.pdf", "file_sha256": sha, "langs": "eng"}
+        rows = [dict(row, page=1, variant="300dpi", dpi=300, text="zz qq"),          # healthy page: never replaced
+                dict(row, page=2, variant="300dpi", dpi=300, text=" ".join(VOCAB)),  # 25 known words: used
+                dict(row, page=2, variant="150dpi", dpi=150, text=" ".join(VOCAB[:22])),
+                dict(row, page=3, variant="300dpi", dpi=300, file_sha256="0" * 64, text=" ".join(VOCAB))]
+        with open(os.path.join(folder, "report.json"), "w", encoding="utf-8") as handle:
+            json.dump(header, handle)
+        with open(os.path.join(folder, "pages.jsonl"), "w", encoding="utf-8") as handle:
+            handle.writelines(json.dumps(r) + "\n" for r in rows)
+        return folder
+
+    def test_ocr_fills_only_the_page_whose_text_layer_fails(self):
+        code, records, report = self.run_cli("--activity-id", str(PLANTS["_id"]), "--ocr", self.ocr_run())
+        self.assertEqual(code, 0)
+        first, picture, third = records
+        self.assertEqual((first["text_method"], first["text_check"]["reason"]), ("text_layer", "text_layer_ok"))
+        self.assertEqual(first["text"].split(), VOCAB)
+        self.assertEqual((picture["text"], picture["text_method"]), (" ".join(VOCAB), "ocr"))
+        check = picture["text_check"]
+        self.assertEqual((check["trigger"], check["used"], check["variant"], check["reason"]),
+                         ("empty", True, "300dpi", "ocr_used"))
+        self.assertEqual(check["ocr_source"], {"run": "ocr-test", "engine": {"name": "tesseract", "version": "5.5.0"},
+                                               "variant": "300dpi", "dpi": 300, "langs": "eng"})
+        self.assertEqual(check["ocr"]["150dpi"]["stats"]["known"], 22)
+        self.assertEqual((picture["checked"], picture["validation"]["flags"]), (False, ["ocr_text"]))
+        self.assertEqual(third["text_method"], "text_layer")  # its OCR row names another version of the file
+        self.assertEqual(report["counts"]["pages_by_method"], {"text_layer": 2, "ocr": 1})
+        self.assertEqual((report["empty_pages"], report["counts"]["empty_pages"]), ([], 0))
+        self.assertEqual([p["reason"] for p in report["ocr_problems"]], ["sha256_mismatch"])
+        self.assertEqual(report["counts"]["text_check"], {"text_layer_ok": 2, "ocr_used": 1})
+        self.assertEqual(report["lexicons"]["en"]["words"], 25)
+
+    def test_without_ocr_the_empty_page_stays_empty_and_flagged(self):
         _, records, report = self.run_cli("--activity-id", str(PLANTS["_id"]))
         picture = records[1]
-        self.assertEqual(picture["text"], "")
+        self.assertEqual((picture["text"], picture["text_check"]["reason"]), ("", "no_ocr"))
         self.assertEqual(picture["validation"], {"status": "flagged", "flags": ["empty_text"]})
         self.assertEqual(report["counts"]["validation"], {"passed": 2, "flagged": 1})
 

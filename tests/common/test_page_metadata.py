@@ -267,7 +267,7 @@ class RecordAdditionsTest(unittest.TestCase):
         self.assertEqual((looma["subjects"], looma["subject_source"]), (["science"], "linked_chapters"))
         self.assertEqual((looma["lang_source"], looma["lang_raw"]), ("activity", "en"))
         self.assertEqual(looma["issues"], ["curated_grade_excludes_linked_chapter"])  # 8S03 is grade 8
-        self.assertIsNone(record["duplicate_group"])
+        self.assertEqual((record["duplicate_group"], record["text_check"]), (None, None))
         self.assertEqual(record["validation"], {"status": "flagged",
                                                 "flags": ["curated_grade_excludes_linked_chapter"]})
 
@@ -282,7 +282,8 @@ class RecordAdditionsTest(unittest.TestCase):
 
 class ValidationTest(unittest.TestCase):  # problem 7: machine checks, kept apart from the human "checked" flag
     def record(self, **fields):
-        base = {"text": "Some text", "text_method": "text_layer", "cleaning": {}, "looma": {"issues": []}}
+        base = {"text": "Some text", "text_method": "text_layer", "cleaning": {}, "text_check": None,
+                "looma": {"issues": []}}
         base.update(fields)
         return base
 
@@ -294,6 +295,11 @@ class ValidationTest(unittest.TestCase):  # problem 7: machine checks, kept apar
         self.assertEqual(page_validation(emptied)["flags"], ["empty_text", "low_devanagari"])
         scraps = self.record(text="", cleaning={"ocr_fragments": {"lines": 30, "short_lines": 20}})
         self.assertEqual(page_validation(scraps)["flags"], ["empty_text", "ocr_fragments"])
+        ocr = self.record(text_method="ocr", cleaning={"ocr_fragments": {"lines": 30, "short_lines": 20}},
+                          text_check={"trigger": "empty", "used": True})
+        self.assertEqual(page_validation(ocr)["flags"], ["ocr_text"])  # the text layer's problem is solved
+        kept = self.record(text_check={"trigger": "garbage", "used": False})
+        self.assertEqual(page_validation(kept), {"status": "flagged", "flags": ["text_layer_garbage"]})
 
     def test_metadata_issues_are_flagged_too(self):
         flags = page_validation(self.record(looma={"issues": ["lang_missing"]}))["flags"]
