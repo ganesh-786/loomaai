@@ -17,16 +17,27 @@ How (build plane only; the Looma Box never runs it):
     read when its own lang is requested ("both" and a missing lang count as English, as before). Other items are
     reported as language_not_in_scope. Nepali pages are OCR'd scans with a footer garbled differently on each page,
     so they are cleaned with rules C2a/C2b of text_cleaning.py (the 10 neighbouring pages of the book help find the
-    footer); English pages are cleaned exactly as before. A text-layer page that is OCR scraps of a picture (rule C5)
-    keeps its record with empty text, so the chunker skips it; the report lists it under ocr_fragment_pages. So does
-    a Nepali text-layer page under 40% Devanagari letters (rule C6, OCR in the wrong script), under
-    low_devanagari_pages.
+    footer); English pages are cleaned exactly as before. A scanned page whose text layer is OCR scraps of a picture
+    (rule C5) keeps its record with empty text, so the chunker skips it; the report lists it under
+    ocr_fragment_pages. A digital page with as many short lines (maths: "a)", "x = 5") keeps its text and is listed
+    under short_line_pages_kept. A Nepali text-layer page under 40% Devanagari letters (rule C6, OCR in the wrong
+    script) is emptied too, under low_devanagari_pages.
+    A chapter is read from its whole textbook, or from its single-chapter PDF (content/chapters/) without the book.
+    Phase 2 Requirement 1 fixes (2026-12-24), after all pages are read:
+    - OCR fallback (--ocr, runs of appai/cli/ocr_pages.py): the text layer stays the source of every page; a page's
+      OCR text replaces it only when the layer is empty, garbage or cut off AND the OCR text passes its own gates
+      (appai/common/ocr_text.py). OCR text is cleaned with the same rules as the layer (C1-C4, plus C2a/C2b for
+      Nepali) and gated by C5/C6. The page then says text_method "ocr" and keeps the decision in text_check.
+    - Duplicates: items of one language with nearly the same text share a duplicate_group (none is dropped).
+    - Metadata: grade set, subjects from the textbooks collection, detected language for a pdf/worksheet without
+      lang, curation issues and per-page validation flags (appai/common/page_metadata.py).
 Inputs: MONGO_URI (default mongodb://localhost:47017, as in the Makefile), MONGO_DB (looma), CONTENT_DIR or
     --content-dir (Looma's content layout), transcript run folders, TRANSCRIPTS_ALLOW_UNREVIEWED=1 or
-    --allow-unreviewed, CODE_COMMIT (recorded in the report).
+    --allow-unreviewed, OCR run folders (--ocr), CODE_COMMIT (recorded in the report).
 Outputs: with --write, <out>/<run_id>/pages.jsonl and report.json (default out: data/ingest, gitignored).
     Without --write nothing is written; the summary is printed.
-Side effects: reads Mongo (find/find_one/ping only) and local files. No network besides Mongo; no downloads.
+Side effects: reads Mongo (activities, chapters, textbooks: find/find_one/ping only) and local files. No network
+    besides Mongo; no downloads.
 Exit codes: 0 done; 1 done but some items failed (see report items); 2 configuration or infrastructure error.
 """
 
@@ -48,11 +59,16 @@ from bson.errors import InvalidId
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
-from ..common.activity import PageSourceError, extract_page_texts
+from ..common.activity import PageSourceError, extract_page_texts, is_scanned_page
 from ..common.activity_chapter import ChapterActivity
 from ..common.activity_pdf import PdfActivity
-from ..common.page_metadata import SCHEMA, build_page_record, printed_page_offset, resolve_printed_page
-from ..common.text_cleaning import clean_text_layer_pages, clean_transcript_text, low_devanagari, ocr_fragments
+from ..common import near_duplicates, ocr_text
+from ..common.near_duplicates import duplicate_groups
+from ..common.ocr_text import build_lexicon, choose_page_text, load_ocr_runs
+from ..common.page_metadata import (SCHEMA, build_page_record, page_validation, printed_page_offset,
+                                    resolve_printed_page, subject_map)
+from ..common.text_cleaning import (clean_text_layer_pages, clean_transcript_text, low_devanagari, ocr_fragments,
+                                    script_language)
 from ..common.transcripts import load_transcript_runs
 
 logger = logging.getLogger(__name__)
@@ -86,6 +102,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                         help="language editions to read: en (default), np, or both")
     parser.add_argument("--content-dir", default=os.environ.get("CONTENT_DIR"), help="Looma content folder")
     parser.add_argument("--transcripts", action="append", default=[], help="transcript run folder (repeatable)")
+    parser.add_argument("--ocr", action="append", default=[],
+                        help="OCR run folder from appai.cli.ocr_pages (repeatable); used only where the layer fails")
     parser.add_argument("--allow-unreviewed", action="store_true",
                         default=os.environ.get("TRANSCRIPTS_ALLOW_UNREVIEWED") == "1",
                         help="use unreviewed transcripts too (rejected ones never)")
@@ -163,12 +181,16 @@ def _context_texts(data: bytes, first_page: int, last_page: int) -> list[str]:
 
 
 def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed: bool,
-                run_id: str, langs: tuple[str, ...] = ("en",), edition: str = "en") -> tuple[list[dict], dict, dict]:
+                run_id: str, langs: tuple[str, ...] = ("en",), edition: str = "en",
+                subject_by_prefix: dict[str, str] | None = None) -> tuple[list[dict], dict, dict]:
     """Plumbing, cleaning and metadata for one activity (for a chapter: one language edition of it).
 
     Args:
         langs: the requested languages (--lang); a pdf/worksheet whose lang is not among them is skipped.
+            A pdf/worksheet without lang is read as English, as before; if its script says Nepali and Nepali was
+            not requested, it is skipped after reading ("language_not_in_scope", detail "detected np").
         edition: for a chapter, the edition to read ("en" or "np"); ignored for other items.
+        subject_by_prefix: page_metadata.subject_map() of the textbooks collection.
 
     Returns:
         (page records, item report, cleaning details {"removed_lines", "hyphens"} with PDF page numbers).
@@ -191,20 +213,30 @@ def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed:
         activity = _activity_for(item)
     except TypeError:  # ChapterActivity's id pattern did not match
         return stop("bad_chapter_id", str(item.get("ID")))
-    nepali = lang == "np"
     try:
         source = activity.page_source(db, content_dir, lang=edition) if is_chapter else \
             activity.page_source(db, content_dir)
         with open(source.path, "rb") as handle:
             data = handle.read()
         texts = extract_page_texts(data, source.first_page, source.last_page)
-        context = _context_texts(data, source.first_page, source.last_page) if nepali and is_chapter else []
     except PageSourceError as error:
         return stop(error.reason, error.detail)
     except FileNotFoundError:
         return stop("missing_file", source.relative_path)
     except OSError as error:  # a folder, no permission, I/O error
         return stop("unreadable_file", f"{source.relative_path}: {error}")
+    lang_source = "edition" if is_chapter else "activity" if lang else "none"
+    detected = None if is_chapter or lang else script_language("\n".join(texts))
+    if detected:  # recorded as detected, never written back; the missing lang is reported as an issue
+        lang, lang_source = detected, "detected_script"
+        report["lang"] = lang
+        if lang not in langs:
+            return stop("language_not_in_scope", f"detected {lang}")
+    nepali = lang == "np"
+    try:
+        context = _context_texts(data, source.first_page, source.last_page) if nepali and is_chapter else []
+    except PageSourceError as error:
+        return stop(error.reason, error.detail)
 
     file_sha256 = hashlib.sha256(data).hexdigest()
     pdf_pages = list(range(source.first_page, source.first_page + len(texts)))
@@ -229,6 +261,11 @@ def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed:
                              "hyphens_joined": sum(1 for h in hyphens if h["result"] == "joined"),
                              "hyphens_kept": sum(1 for h in hyphens if h["result"] == "kept_hyphen")}
             fragments = ocr_fragments(text)
+            # C5 is about OCR. A digital page's text is exact, however short its lines: the rule emptied 23 of 148
+            # English maths pages that hold real text (2026-12-26). Kept, and counted in the report.
+            if fragments and not is_scanned_page(data, pdf_page):
+                page_cleaning["short_lines_kept"] = fragments
+                fragments = None
             wrong_script = low_devanagari(text) if nepali and not fragments else None
             if fragments:  # C5: not embedded, but kept and reported, never dropped silently
                 text = ""
@@ -240,12 +277,138 @@ def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed:
         records.append(build_page_record(
             run_id=run_id, item=item, base=base, lang=lang, relative_path=source.relative_path,
             file_sha256=file_sha256, pdf_page=pdf_page, printed_page=printed, text=text,
-            fallback_reason=choice.fallback_reason, transcript=choice.page, cleaning=page_cleaning))
+            fallback_reason=choice.fallback_reason, transcript=choice.page, cleaning=page_cleaning,
+            lang_source=lang_source, subject_by_prefix=subject_by_prefix))
         methods[records[-1]["text_method"]] += 1
     report.update(pages=len(records), file=source.relative_path, file_sha256=file_sha256,
                   page_range=[pdf_pages[0], pdf_pages[-1]], methods=dict(methods), printed_page_offset=offset_vote,
-                  grade_source=records[0]["looma"]["grade"]["source"])
+                  grade_source=records[0]["looma"]["grade"]["source"], lang_source=lang_source,
+                  grades=records[0]["looma"]["grades"], issues=records[0]["looma"]["issues"])
     return records, report, details
+
+
+def build_lexicons(records: list[dict]) -> dict[str, frozenset[str]]:
+    """One lexicon per language (en, np) from the run's text-layer and transcript pages, never from OCR text.
+
+    Per language, so adding Nepali never changes an English decision.
+    """
+    texts: dict[str, list[str]] = {}
+    for record in records:
+        if record["looma"]["lang"] in LANGS and record["text_method"] in ("text_layer", "transcript"):
+            texts.setdefault(record["looma"]["lang"], []).append(record["text"])
+    return {lang: build_lexicon(pages) for lang, pages in sorted(texts.items())}
+
+
+def _ocr_gate(nepali: bool):
+    """C5 (and C6 for Nepali) applied to an OCR text: an OCR text the text layer would fail is not used either."""
+    def check(text: str) -> str | None:
+        if ocr_fragments(text):
+            return "ocr_fragments"
+        return "low_devanagari" if nepali and low_devanagari(text) else None
+    return check
+
+
+def _ocr_candidates(index, file: str, file_sha256: str, pages: list[int], nepali: bool,
+                    is_chapter: bool) -> dict[int, dict]:
+    """Cleaned OCR text per page and variant for one item's pages, cleaned like the text layer.
+
+    Returns:
+        {pdf_page: {variant: {"text", "page" (the OcrPage), "lines_removed"}}}.
+    """
+    by_variant: dict[str, dict] = {}
+    for page in pages:
+        for variant, ocr_page in index.variants(file, file_sha256, page).items():
+            by_variant.setdefault(variant, {})[page] = ocr_page
+    found: dict[int, dict] = {}
+    for variant, ocr_pages in sorted(by_variant.items()):
+        texts = [ocr_pages[page].text if page in ocr_pages else "" for page in pages]
+        context = []
+        if nepali and is_chapter:  # C2a needs the book's neighbouring pages, as for the text layer
+            around = [*range(max(1, pages[0] - CONTEXT_PAGES), pages[0]),
+                      *range(pages[-1] + 1, pages[-1] + CONTEXT_PAGES + 1)]
+            context = [page.text for page in (index.variants(file, file_sha256, p).get(variant) for p in around)
+                       if page]
+        cleaned, report = clean_text_layer_pages(texts, context_pages=context, partial_edge_match=nepali)
+        removed = Counter(line["page_index"] for line in report["removed_lines"])
+        for position, page in enumerate(pages):
+            if page in ocr_pages:
+                found.setdefault(page, {})[variant] = {"text": cleaned[position], "page": ocr_pages[page],
+                                                       "lines_removed": removed[position]}
+    return found
+
+
+def apply_text_checks(records: list[dict], ocr_index, lexicons: dict[str, frozenset[str]]) -> None:
+    """Judges every text-layer page and uses OCR text where the text layer fails (records are changed in place).
+
+    A transcript page is never touched. A page whose language has no lexicon (lang unknown) is not judged.
+    """
+    groups: dict[tuple, list[dict]] = {}
+    for record in records:
+        key = (record["source"]["item_id"], str(record["looma"]["lang"]), record["source"]["file"])
+        groups.setdefault(key, []).append(record)
+    for (_, lang, file), group in sorted(groups.items()):
+        lexicon = lexicons.get(lang)
+        if lexicon is None:
+            continue
+        group.sort(key=lambda record: record["source"]["pdf_page"])
+        nepali = lang == "np"
+        candidates = _ocr_candidates(ocr_index, file, group[0]["source"]["file_sha256"],
+                                     [record["source"]["pdf_page"] for record in group], nepali,
+                                     group[0]["source"]["ft"] == "chapter")
+        for record in group:
+            if record["text_method"] != "text_layer":
+                continue
+            options = candidates.get(record["source"]["pdf_page"], {})
+            decision = choose_page_text(record["text"], {v: o["text"] for v, o in options.items()}, lexicon,
+                                        _ocr_gate(nepali))
+            text = decision.pop("text")
+            if decision["used"]:
+                chosen = options[decision["variant"]]
+                decision["ocr_source"] = {"run": chosen["page"].run, "engine": chosen["page"].engine,
+                                          "variant": decision["variant"], "dpi": chosen["page"].dpi,
+                                          "langs": chosen["page"].langs}
+                record["text"], record["text_method"] = text, "ocr"
+                dropped = decision["ocr"][decision["variant"]]["dropped_lines"]
+                record["cleaning"]["ocr"] = {"lines_removed": chosen["lines_removed"], "garbage_lines_dropped": dropped}
+                record["quality"] = {"chars": len(text), "words": len(text.split())}
+            record["text_check"] = decision
+
+
+def assign_duplicate_groups(records: list[dict]) -> list[dict]:
+    """Gives items of one language with nearly the same text one duplicate_group; returns the pairs for review."""
+    texts: dict[tuple, list[str]] = {}
+    titles: dict[str, str | None] = {}
+    for record in sorted(records, key=lambda r: (r["source"]["item_id"], str(r["looma"]["lang"]),
+                                                 r["source"]["pdf_page"])):
+        texts.setdefault((str(record["looma"]["lang"]), record["source"]["item_id"]), []).append(record["text"])
+        titles[record["source"]["item_id"]] = record["looma"]["dn"]
+    pairs, groups = [], {}
+    for lang in sorted({lang for lang, _ in texts}):
+        items = [(item_id, lang, "\n".join(pages)) for (item_lang, item_id), pages in sorted(texts.items())
+                 if item_lang == lang]
+        lang_groups, lang_pairs = duplicate_groups(items)
+        groups.update({(lang, item_id): group for item_id, group in lang_groups.items()})
+        pairs += [dict(pair, a_title=titles[pair["a"]], b_title=titles[pair["b"]],
+                       group=lang_groups[pair["a"]]) for pair in lang_pairs]
+    for record in records:
+        record["duplicate_group"] = groups.get((str(record["looma"]["lang"]), record["source"]["item_id"]))
+    return pairs
+
+
+def metadata_issue_list(records: list[dict]) -> list[dict]:
+    """One entry per item and language with curation issues, for the content team's review."""
+    seen, issues = set(), []
+    for record in records:
+        key = (record["source"]["item_id"], record["looma"]["lang"])
+        looma = record["looma"]
+        if key in seen or not looma["issues"]:
+            continue
+        seen.add(key)
+        issues.append({"item_id": key[0], "lang": key[1], "ft": record["source"]["ft"], "dn": looma["dn"],
+                       "file": record["source"]["file"], "issues": looma["issues"], "grade": looma["grade"],
+                       "linked_chapter_grades": looma["linked_chapter_grades"], "grades": looma["grades"],
+                       "subject_keys": looma["subject"], "subjects": looma["subjects"], "lang_raw": looma["lang_raw"]})
+    return issues
 
 
 def _content_sha256(records: list[dict]) -> str:
@@ -293,6 +456,8 @@ def run(args: argparse.Namespace, db) -> int:
         logger.error("%s", error)
         return 2
     transcripts = load_transcript_runs(args.transcripts)
+    ocr_index = load_ocr_runs(args.ocr)
+    subject_by_prefix, subject_problems = subject_map(db.textbooks.find({}, {"prefix": 1, "subject": 1}))
 
     records, removed_lines, hyphens = [], [], []
     langs = tuple(args.lang)
@@ -300,7 +465,8 @@ def run(args: argparse.Namespace, db) -> int:
         # A chapter is read once per requested edition; any other item once, in its own language.
         for edition in (langs if item.get("ft") == "chapter" else ("en",)):
             item_records, item_report, details = ingest_item(item, db, content_dir, transcripts,
-                                                             args.allow_unreviewed, run_id, langs, edition)
+                                                             args.allow_unreviewed, run_id, langs, edition,
+                                                             subject_by_prefix)
             records += item_records
             item_reports.append(item_report)
             removed_lines += [dict(d, item_id=item_report["item_id"]) for d in details["removed_lines"]]
@@ -308,6 +474,14 @@ def run(args: argparse.Namespace, db) -> int:
             if item_report["status"] != "ok":
                 logger.info("%s %s %s: %s (%s)", item_report["status"], item_report["item_id"], item_report["lang"],
                             item_report["reason"], item_report["detail"])
+
+    # After all pages are read: the lexicons need the whole run, and duplicates compare items with each other.
+    lexicons = build_lexicons(records)
+    apply_text_checks(records, ocr_index, lexicons)
+    duplicate_pairs = assign_duplicate_groups(records)
+    for record in records:
+        record["validation"] = page_validation(record)
+    issue_list = metadata_issue_list(records)
 
     markers = Counter()
     for record in records:
@@ -326,15 +500,31 @@ def run(args: argparse.Namespace, db) -> int:
         "review_status": dict(Counter(r["review_status"] for r in records)),
         "empty_pages": sum(1 for r in records if not r["text"]),
         "ocr_fragment_pages": sum(1 for r in records if "ocr_fragments" in r["cleaning"]),
+        "short_line_pages_kept": sum(1 for r in records if "short_lines_kept" in r["cleaning"]),
         "low_devanagari_pages": sum(1 for r in records if "low_devanagari" in r["cleaning"]),
+        "text_check": dict(Counter(r["text_check"]["reason"] for r in records if r["text_check"])),
+        "text_check_triggers": dict(Counter(r["text_check"]["trigger"] for r in records
+                                            if r["text_check"] and r["text_check"]["trigger"])),
+        "validation": dict(Counter(r["validation"]["status"] for r in records)),
+        "validation_flags": dict(Counter(flag for r in records for flag in r["validation"]["flags"])),
+        # Per item, not per edition: a chapter's issue is counted once although both editions list it.
+        "item_issues": dict(Counter(code for _, code in {(i["item_id"], code) for i in issue_list
+                                                           for code in i["issues"]})),
+        "lang_source": dict(Counter(r["looma"]["lang_source"] for r in records)),
+        "subject_source": dict(Counter(r["looma"]["subject_source"] for r in records)),
+        "duplicate_groups": len({r["duplicate_group"] for r in records if r["duplicate_group"]}),
     }
     # A page whose text layer held only the footer (10S04 p93 is a concept-map image) keeps its record for
     # traceability; the list tells the next step (chunking) and a reviewer which pages need another source.
     empty_pages = [{"item_id": r["source"]["item_id"], "pdf_page": r["source"]["pdf_page"],
                     "text_method": r["text_method"]} for r in records if not r["text"]]
     # Pages emptied by rule C5 (OCR scraps of a picture): they need another source, such as a re-OCR or a transcript.
+    # These two lists describe the text layer; empty_pages above says which pages are still empty after --ocr.
     fragment_pages = [{"item_id": r["source"]["item_id"], "pdf_page": r["source"]["pdf_page"],
                        **r["cleaning"]["ocr_fragments"]} for r in records if "ocr_fragments" in r["cleaning"]]
+    # Digital pages that look like C5 scraps but keep their text: listed so a reviewer can check the decision.
+    short_line_pages = [{"item_id": r["source"]["item_id"], "pdf_page": r["source"]["pdf_page"],
+                         **r["cleaning"]["short_lines_kept"]} for r in records if "short_lines_kept" in r["cleaning"]]
     # Nepali pages emptied by rule C6 (OCR in the wrong script): they also need another source.
     wrong_script_pages = [{"item_id": r["source"]["item_id"], "pdf_page": r["source"]["pdf_page"],
                            **r["cleaning"]["low_devanagari"]} for r in records if "low_devanagari" in r["cleaning"]]
@@ -344,12 +534,24 @@ def run(args: argparse.Namespace, db) -> int:
         "code_commit": os.environ.get("CODE_COMMIT", "unknown"),
         "versions": {"python": platform.python_version(), "pymupdf": fitz.VersionBind},
         "config": {"content_dir": content_dir, "transcripts": args.transcripts,
-                   "allow_unreviewed": args.allow_unreviewed, "ch_id": args.ch_id, "linked": args.linked,
+                   "allow_unreviewed": args.allow_unreviewed, "ocr": args.ocr, "ch_id": args.ch_id,
+                   "linked": args.linked,
                    "activity_id": args.activity_id, "all": args.all, "lang": args.lang, "mongo_db": args.mongo_db},
         "transcript_runs": transcripts.runs, "transcript_problems": transcripts.problems,
+        "ocr_runs": ocr_index.runs, "ocr_problems": ocr_index.problems,
+        "text_check_rules": {name: getattr(ocr_text, name) for name in (
+            "MIN_WORD_CHARS", "LEXICON_MIN_PAGES", "JUDGE_MIN_WORDS", "GARBAGE_MAX_SHARE", "CUT_OFF_RATIO",
+            "ACCEPT_MIN_SHARE", "LINE_MIN_WORDS", "LINE_MIN_SHARE")},
+        "lexicons": {lang: {"words": len(known),
+                            "sha256": hashlib.sha256("\n".join(sorted(known)).encode("utf-8")).hexdigest()}
+                     for lang, known in lexicons.items()},
+        "duplicate_rules": {name: getattr(near_duplicates, name) for name in (
+            "SHINGLE_WORDS", "JACCARD_MIN", "CONTAINMENT_MIN")},
+        "duplicate_pairs": duplicate_pairs, "metadata_issues": issue_list, "subject_map_problems": subject_problems,
         "counts": counts, "records": len(records), "content_sha256": _content_sha256(records),
         "items": item_reports, "removed_lines": removed_lines, "hyphens": hyphens, "empty_pages": empty_pages,
-        "ocr_fragment_pages": fragment_pages, "low_devanagari_pages": wrong_script_pages,
+        "ocr_fragment_pages": fragment_pages, "short_line_pages_kept": short_line_pages,
+        "low_devanagari_pages": wrong_script_pages,
         "duration_s": round(time.monotonic() - started, 2),
         "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
         "cost_note": "dev-machine numbers, not Box numbers",

@@ -9,7 +9,8 @@ How: imported by appai/cli/chunk.py. LangChain's RecursiveCharacterTextSplitter 
     add_start_index is not used for that: it subtracts an overlap in tokens from a position in characters, so with
     langchain-text-splitters 0.3.8 it returned -1 for 25-39% of 200/50 chunks (docs/chunk-index-pipeline.md).
 Inputs: SourceItem objects (chunk_sources.py) and the embedding model's tokenizer.json (local file).
-Outputs: Documents, schema looma.chunk/1 in metadata.
+Outputs: Documents, schema looma.chunk/1 in metadata. PDF chunks also carry grades, subjects, duplicate_group and
+    validation_flags from the page records (Phase 2 Req 1, 2026-12-24); video chunks don't have them yet.
 Side effects: reads the tokenizer file. No network, no database.
 """
 
@@ -216,6 +217,14 @@ def _grade(grade: dict) -> dict:
     return {"grade_lo": grade.get("lo"), "grade_hi": grade.get("hi"), "grade_source": grade.get("source")}
 
 
+def _grade_set(looma: dict) -> list[int]:
+    """The page's grade set (Phase 2 Req 1, problem 1); rows written before it existed use their grade range."""
+    if isinstance(looma.get("grades"), list):
+        return looma["grades"]
+    low, high = looma["grade"].get("lo"), looma["grade"].get("hi")
+    return list(range(low, high + 1)) if isinstance(low, int) and isinstance(high, int) else []
+
+
 def _chunker_name(version: str, config: ChunkConfig) -> str:
     return f"{version}:{config.model}:{config.target}/{config.overlap}"
 
@@ -243,7 +252,14 @@ def chunk_pdf(item: SourceItem, config: ChunkConfig, counter: TokenCounter) -> l
             "printed_pages": [row["source"].get("printed_page") for row in used],
             "text_methods": sorted({str(row.get("text_method")) for row in used}),
             "source_run_ids": sorted({str(row.get("run_id")) for row in used}),
-            "checked": checked, "review_status": "approved" if checked else "+".join(statuses)}))
+            "checked": checked, "review_status": "approved" if checked else "+".join(statuses),
+            # Phase 2 Req 1: grade set, subject from the textbook, language provenance, duplicate group (collapse
+            # at query time) and the machine-check flags of every page the chunk uses.
+            "grades": _grade_set(looma), "subjects": looma.get("subjects") or [],
+            "subject_source": looma.get("subject_source"), "lang_source": looma.get("lang_source"),
+            "duplicate_group": first.get("duplicate_group"),
+            "validation_flags": sorted({flag for row in used
+                                        for flag in (row.get("validation") or {}).get("flags", [])})}))
     return documents
 
 
