@@ -34,7 +34,9 @@ def _is_for_pupils(english: str) -> bool:
 def clean(data: bytes, path: str) -> list[CleanText]:
     """The slides' text per language, with an empty line between slides.
 
-    The details hold the number of slides and, for Nepali, who translated them: Looma's record says "AI" for most.
+    The details hold text_slides, the number of slides with text in this language, without credits and notes for the
+    teacher (so it can be lower for Nepali, and lower than the lesson's own number of slides), and, for Nepali, who
+    translated them: Looma's record says "AI" for most.
 
     Raises:
         ResourceFailure: "unreadable_file", "bad_lesson" or "empty_text".
@@ -50,7 +52,7 @@ def clean(data: bytes, path: str) -> list[CleanText]:
         parts = [slide[lang] for slide in slides if slide[lang]]
         if parts:
             details = {"translator": lesson.get("translator")} if lang == "np" else {}
-            texts.append(CleanText("\n\n".join(parts), lang, {"slides": len(parts), **details}))
+            texts.append(CleanText("\n\n".join(parts), lang, {"text_slides": len(parts), **details}))
     if not texts:
         raise ResourceFailure("empty_text", path)
     return texts
