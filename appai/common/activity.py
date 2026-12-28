@@ -52,6 +52,11 @@ def extract_text_from_pdf(pdf_stream):
 # content folder itself (e.g. "textbooks/Class10/Science/"). Both resolve against one content folder.
 LOOMA_CONTENT_PREFIX = "../content/"
 
+# How a scanned page is told from a digital one (is_scanned_page). Either sign is enough; on the sampled books they
+# agreed (2026-12-26: scanned = Nepali maths, Science 10, Grade 5 Social Studies; digital = English maths, PhET).
+OCR_LAYER_FONT = "GlyphLessFont"   # the invisible font Tesseract uses for the text layer it puts over a scan
+SCAN_MIN_COVER = 0.8               # share of the page one picture covers; a figure on a digital page covers less
+
 
 class PageSourceError(Exception):
     """An item's PDF pages can't be read. `reason` is a stable code that run reports count."""
@@ -152,3 +157,24 @@ def extract_page_texts(pdf_stream, first_page: int = 1, last_page: int | None = 
         return [pdf_document.load_page(number - 1).get_text() for number in range(first_page, last + 1)]
     finally:
         pdf_document.close()
+
+
+def is_scanned_page(pdf_stream, page_number: int) -> bool:
+    """Whether a page is a scan with an OCR text layer, rather than a digital page whose text is exact.
+
+    Rule C5 (OCR scraps) needs this: a digital maths page has many short lines too, such as "a)" and "x = 5".
+
+    Args:
+        pdf_stream: the PDF as bytes or a binary stream, already readable by extract_page_texts.
+        page_number: the page, 1-based.
+
+    Returns:
+        True when the page uses Tesseract's invisible font or one picture covers at least SCAN_MIN_COVER of it.
+    """
+    with fitz.open(stream=pdf_stream, filetype="pdf") as pdf_document:
+        page = pdf_document.load_page(page_number - 1)
+        if any(OCR_LAYER_FONT in font[3] for font in page.get_fonts()):  # font[3] is the base font name
+            return True
+        page_area = abs(page.rect)
+        return any(abs(fitz.Rect(image["bbox"]) & page.rect) >= SCAN_MIN_COVER * page_area
+                   for image in page.get_image_info())
