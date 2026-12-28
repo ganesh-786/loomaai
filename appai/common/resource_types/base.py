@@ -12,7 +12,7 @@ Side effects: none.
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ..video_captions_metadata import LOOMA_FIELDS
+from ..looma_metadata import LOOMA_FIELDS
 
 BOM = "\ufeff"  # a few Looma records have a byte-order mark in their field names
 

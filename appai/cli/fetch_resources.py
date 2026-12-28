@@ -9,7 +9,7 @@ How (build plane only; the Looma Box never runs it):
     ... --write                                                                                          # downloads
 Then step 2: python -m appai.cli.manifest_to_dataset --manifest <new folder>/manifest.jsonl
 Inputs: the list (columns type and id; the others, such as title and relation, are copied to the manifest), MONGO_URI
-    (default mongodb://localhost:47017), MONGO_DB (looma), --content-url (where Looma's content folder is served).
+    (required, from the environment or .env), MONGO_DB (looma), --content-url (where Looma's content folder is served).
 Outputs: with --write, <out>/manifest.jsonl, fetch-report.json and the files in one folder per type. An existing folder
     is never touched, and <out> appears only when the run is complete.
 Side effects: reads Mongo (find and ping only); with --write, downloads from the content URL.
@@ -43,7 +43,6 @@ from ..common.resource_types.base import ResourceFailure, plain_record
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MONGO_URI = "mongodb://localhost:47017"  # Makefile:12
 MONGO_TIMEOUT_MS = 5000
 DOWNLOAD_TIMEOUT_S = 30
 ATTEMPTS = 3
@@ -62,7 +61,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--out", required=True, help="new folder for the manifest and the files")
     parser.add_argument("--write", action="store_true", help="download and write")
     parser.add_argument("--content-url", default=DEFAULT_CONTENT_URL, help="where Looma's content folder is served")
-    parser.add_argument("--mongo-uri", default=os.environ.get("MONGO_URI", DEFAULT_MONGO_URI))
+    parser.add_argument("--mongo-uri", default=os.environ.get("MONGO_URI"), help="default: MONGO_URI")
     parser.add_argument("--mongo-db", default=os.environ.get("MONGO_DB", "looma"))
     return parser.parse_args(argv)
 
@@ -211,6 +210,9 @@ def main(argv: list[str] | None = None) -> int:
     """Command-line entry point: opens Mongo (find and ping only) and fetches the list."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     args = parse_args(argv)
+    if not args.mongo_uri:
+        logger.error("MONGO_URI is not set; put it in .env and load it (set -a; . ./.env; set +a), or use --mongo-uri")
+        return 2
     client = MongoClient(args.mongo_uri, serverSelectionTimeoutMS=MONGO_TIMEOUT_MS)
     try:
         client.admin.command("ping")

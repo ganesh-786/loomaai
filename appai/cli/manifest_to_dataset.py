@@ -74,6 +74,8 @@ def entry_files(entry: dict) -> list[tuple[str, str]]:
     files, sources, record = entry.get("files"), entry.get("source"), entry.get("looma_record")
     if not (isinstance(files, list) and isinstance(sources, list) and files and len(files) == len(sources)):
         raise ResourceFailure("bad_manifest_entry", "files and source must be lists of the same length, not empty")
+    if not all(isinstance(value, str) and value.strip() for value in files + sources):
+        raise ResourceFailure("bad_manifest_entry", "every file and source must be a non-empty string")
     if not (isinstance(record, dict) and record.get("_id")):
         raise ResourceFailure("bad_manifest_entry", "looma_record with its _id is missing")
     return list(zip(files, sources))
@@ -83,7 +85,8 @@ def file_rows(kind: ResourceType, record: dict, folder: str, file: str, source: 
     """The rows of one file: the type's metadata, its clean text and the columns every row has.
 
     Raises:
-        ResourceFailure: "path_outside_content_dir", "missing_file", "unreadable_file" or a reason of the type's clean.
+        ResourceFailure: "path_outside_content_dir", "missing_file", "unreadable_file", "empty_text" (no text in the
+            file), "conflicting_details" (a detail has the name of another column) or a reason of the type's clean.
     """
     try:
         with open(resolve_content_path(folder, file), "rb") as handle:
@@ -94,9 +97,18 @@ def file_rows(kind: ResourceType, record: dict, folder: str, file: str, source: 
         raise ResourceFailure("missing_file", file) from error
     except OSError as error:
         raise ResourceFailure("unreadable_file", str(error)) from error
-    return [{**kind.metadata(record), **clean.details, "lang": clean.lang, "text": clean.text,
-             "word_count": len(clean.text.split()), "source_file": source.removeprefix(LOOMA_CONTENT_PREFIX),
-             "review_status": "unreviewed"} for clean in kind.clean(data, source)]
+    metadata, texts = kind.metadata(record), kind.clean(data, source)
+    if not texts or not all(clean.text.strip() for clean in texts):
+        raise ResourceFailure("empty_text", source)
+    rows = []
+    for clean in texts:
+        shared = {"lang": clean.lang, "text": clean.text, "word_count": len(clean.text.split()),
+                  "source_file": source.removeprefix(LOOMA_CONTENT_PREFIX), "review_status": "unreviewed"}
+        conflicts = clean.details.keys() & (metadata.keys() | shared.keys())
+        if conflicts:
+            raise ResourceFailure("conflicting_details", f"{source}: {sorted(conflicts)}")
+        rows.append({**metadata, **clean.details, **shared})
+    return rows
 
 
 def build_rows(entries: list[dict], folder: str) -> tuple[list[dict], list[dict], Counter]:
@@ -129,6 +141,10 @@ def build_rows(entries: list[dict], folder: str) -> tuple[list[dict], list[dict]
                     raise ResourceFailure("duplicate_resource", f"already has a row: {sorted(keys & seen)}")
             except ResourceFailure as failure:
                 fail(entry, file, failure)
+                continue
+            except Exception as error:  # a file the type's code didn't expect must not stop the other files
+                logger.exception("unexpected error in %s %s", entry.get("id"), file)
+                fail(entry, file, ResourceFailure("unexpected_error", f"{type(error).__name__}: {error}"))
                 continue
             seen |= keys
             rows += new

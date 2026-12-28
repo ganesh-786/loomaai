@@ -20,8 +20,9 @@ Cleaning rules can change without downloading again: run only step 2.
 
 ## Run it
 
-Both steps are dry runs until you add `--write`. Step 1 needs the Looma database (`MONGO_URI`, default
-`mongodb://localhost:47017`) and downloads from looma.website (`--content-url` changes that).
+Both steps are dry runs until you add `--write`. Step 1 needs the Looma database: put `MONGO_URI`
+in `.env` (there is no default) and load it with `set -a; . ./.env; set +a`. It downloads from looma.website
+(`--content-url` changes that).
 
 ```bash
 python -m appai.cli.fetch_resources --list eval/samples/phase2-resources.csv --out <sample folder> --write

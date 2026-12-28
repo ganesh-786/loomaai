@@ -10,24 +10,7 @@ import re
 from pathlib import Path
 
 from .clean_video_captions_text import CLEAN_SUFFIX
-
-# Looma activity field -> record field
-LOOMA_FIELDS = {
-    "fn": "fn",            # video file name, e.g. GcjgWov7mTM.mp4
-    "fp": "fp",            # video file path on the Looma server
-    "dn": "title",         # display name
-    "ndn": "title_np",     # Nepali display name
-    "key1": "subject",     # e.g. Science
-    "key2": "category",    # e.g. Biology
-    "key3": "topic",       # e.g. heredity-and-genetics
-    "key4": "subtopic",    # e.g. DNA
-    "ch_id": "ch_id",      # chapters, e.g. ["10S04"] = class 10 Science chapter 4
-    "cl_lo": "class_lo",   # lowest class level
-    "cl_hi": "class_hi",   # highest class level
-    "lang": "lang",
-    "youtube": "youtube",  # YouTube id, when the video came from YouTube
-    "src": "src",
-}
+from .looma_metadata import LOOMA_FIELDS
 
 
 def find_clean_files(path: Path) -> list[Path]:
