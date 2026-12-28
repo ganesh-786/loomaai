@@ -45,10 +45,13 @@ Rules:
        5 records in the Phase 2 ingest); the ingest records the result as detected, never as curated.
     M1 [Figure N: caption] -> "Figure N caption"   M2 [Figure text: a; b] -> "a; b"
     M3 [Callouts: ...], [Screenshot text: ...] -> their words
-    M4 [Table] rows [End table] -> rows with cells joined by "; ", empty cells dropped
+    M4 [Table] rows [End table] -> rows with cells joined by "; ". Empty cells at the end of a row are dropped; one
+       before a filled cell stays as a gap ("L; 2s; ; 2 + 6 = 8"). Until 2026-12-26 it was dropped too, so later cells
+       moved into the wrong column: 107 rows on 33 pages of the page-picture transcripts (Science 10 English p375).
     M5 [Concept map] ... [End concept map] -> the lines, arrows kept
     M6 [blank] dropped   M7 x[cut off] -> x   M8 [illegible] dropped
-    M9 an unknown "[Name: ...]" keeps its words and is counted; other brackets ("[1]") stay as printed.
+    M9 an unknown "[Name: ...]" keeps its words and is counted; other brackets ("[1]") stay as printed, and so does
+       "[Answer: 50]" (PRINTED_LABELS): the book prints it, it is not our marker.
     Markers are resolved innermost first, because cut-off labels sit inside figure text.
 """
 
@@ -88,6 +91,7 @@ LABELLED_TEXT = re.compile(r"(Figure text|Callouts|Screenshot text)\s*:\s*(.*)",
 UNKNOWN_LABEL = re.compile(r"([A-Z][A-Za-z]*(?: [A-Za-z]+){0,3})\s*:\s*(.*)", re.S)
 DROPPED_TAGS = {"cut off": "cut_off", "blank": "blank", "illegible": "illegible"}
 BLOCK_TAGS = {"table", "end table", "concept map", "end concept map"}
+PRINTED_LABELS = {"answer"}  # M9: "[Answer: 50]" ends a textbook exercise; without the word the 50 has no meaning
 
 
 def normalize_unicode(text: str) -> str:
@@ -307,10 +311,13 @@ def clean_text_layer_pages(pages: list[str], context_pages: list[str] | tuple[st
 
 
 def _table_rows(match: re.Match, counts: Counter) -> str:
+    """M4: one line per row. Gaps before a filled cell stay, so every value keeps its column."""
     counts["table"] += 1
     rows = []
     for line in match.group(1).split("\n"):
-        cells = [cell.strip() for cell in line.split("|") if cell.strip()]
+        cells = [cell.strip() for cell in line.split("|")]
+        while cells and not cells[-1]:
+            cells.pop()
         if cells:
             rows.append("; ".join(cells))
     return "\n".join(rows)
@@ -340,7 +347,7 @@ def _marker_text(inner: str, counts: Counter) -> str:
         counts[labelled.group(1).lower().replace(" ", "_")] += 1
         return labelled.group(2).strip()
     unknown = UNKNOWN_LABEL.fullmatch(name)
-    if unknown:
+    if unknown and unknown.group(1).lower() not in PRINTED_LABELS:
         counts["unknown_marker"] += 1
         return unknown.group(2).strip()
     return f"[{inner}]"
