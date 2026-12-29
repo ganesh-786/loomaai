@@ -59,7 +59,8 @@ Add `--write` to store it.
 | Option | Default | Meaning |
 |---|---|---|
 | `--vectors` | required | Run folder of `appai.cli.embed_chunks`. |
-| `--url` | `QDRANT_URL`, else `http://localhost:46333` | The Qdrant server. |
+| `--store` | `qdrant` | The vector database to write to. Qdrant is the only one so far. |
+| `--url` | `QDRANT_URL`, else `http://localhost:46333` | The address of the database. |
 | `--write` | off | Store the points, then read every one back and compare it. |
 | `--delete-stale` | off | With `--write`: also delete old points of the same items that this run no longer has. |
 
@@ -111,6 +112,25 @@ curl -s -X POST $C/points/scroll -H 'Content-Type: application/json' \
 Qdrant 1.20.0, qdrant-client 1.12.1. 216 video chunks (Class 10 heredity captions, mpnet) were stored and read back
 equal. Storing them twice left 216 points. Replacing metadata, deleting stale points, a changed stored payload or
 vector, a wrong vector size, and changed run files were each tried on a throwaway collection or a copy.
+
+## Using another database
+
+Indexing, search and the golden evaluation don't call Qdrant directly. They call a `VectorStore`
+(`appai/common/stores/base.py`), and Qdrant is one version of it:
+
+```text
+index_chunks, search, eval_golden ─► VectorStore ─► QdrantStore ─► Qdrant
+```
+
+To add a database:
+
+1. Write its `VectorStore` class in a new file in `appai/common/stores/`. Python refuses a class that misses an
+   operation. Scores must be cosine similarity (higher is closer), so convert them if the database returns a distance.
+2. Add one line to `STORES` in `appai/common/stores/__init__.py`. `--store <name>` then works in `index_chunks` and
+   `eval_golden`.
+3. Store the same embedding runs in it with `index_chunks`. Nothing is chunked or embedded again.
+
+The Search page, `search_chunks`, `eval_trust` and `publish_index` always use Qdrant.
 
 ## Known limits
 

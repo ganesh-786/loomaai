@@ -15,12 +15,13 @@ writes checksums.sha256 of its files. Models without a cutoff yet (candidates) a
 How:
     python -m appai.cli.eval_golden <golden.csv> --models-dir <models folder> --out <results folder>
         [--kinds pdf] [--labels <labels.jsonl> --labels-sha256 <frozen hash>] [--regex-baseline]
-Inputs: the golden set CSV (id, type, lang, query, expect_ch), the models folder, Qdrant with the chunks stored;
-optionally the labels file and the local looma-db (read-only).
+Inputs: the golden set CSV (id, type, lang, query, expect_ch), the models folder, a vector database with the
+chunks stored (--store, Qdrant by default); optionally the labels file and the local looma-db (read-only).
 Outputs: one new folder of results. Nothing else is changed.
-Side effects: reads local files, Qdrant and (with --regex-baseline) MongoDB; writes only the new folder. No downloads.
-Exit codes: 0 done; 1 a question can't be searched; 2 a setting is wrong, the labels are refused, or Qdrant or
-MongoDB can't be reached.
+Side effects: reads local files, the vector database and (with --regex-baseline) MongoDB; writes only the
+new folder. No downloads.
+Exit codes: 0 done; 1 a question can't be searched; 2 a setting is wrong, the labels are refused, or the
+vector database or MongoDB can't be reached.
 """
 
 import os
@@ -42,8 +43,6 @@ from datetime import datetime, timezone
 
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
-from qdrant_client import QdrantClient
-from qdrant_client.http.exceptions import ApiException
 
 from ..common import rank_metrics
 from ..common.chunk_index import collection_name
@@ -54,6 +53,7 @@ from ..common.golden_eval import (ALL, OFFTOPIC, TYPES, Hit, Query, best_cutoff,
 from ..common.golden_labels import ANSWERABLE, Labels, load_labels
 from ..common.regex_baseline import search as regex_search
 from ..common.retrieval import RetrievalError, SearchFilters, build_retrievers
+from ..common.stores import DEFAULT_STORE, STORES, VectorStore, open_store
 from .index_chunks import DEFAULT_URL, TIMEOUT
 
 logger = logging.getLogger(__name__)
@@ -88,7 +88,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                         help="kinds of content to search (default: video pdf); such as --kinds pdf to compare models "
                              "that have only PDF collections")
     parser.add_argument("--top-k", type=int, default=10, help="results kept per question and kind (default 10)")
-    parser.add_argument("--url", default=os.getenv("QDRANT_URL") or DEFAULT_URL, help="Qdrant (default: QDRANT_URL)")
+    parser.add_argument("--store", choices=sorted(STORES), default=DEFAULT_STORE,
+                        help=f"vector database (default: {DEFAULT_STORE})")
+    parser.add_argument("--url", default=os.getenv("QDRANT_URL") or DEFAULT_URL,
+                        help="address of the database (default: QDRANT_URL)")
     parser.add_argument("--cutoff", action="append", default=[], metavar="MODEL[:LANG]=SCORE",
                         help="cutoff to test instead of the model's own, for this run only; repeat it, such as "
                              "--cutoff e5-small=0.84 --cutoff e5-small:ne=0.82 --cutoff mpnet=0.35")
@@ -358,12 +361,12 @@ def summary(hits: list[Hit], queries: list[Query], models: list[str], langs: lis
               "- `per_question.csv`: one row per question and model, with pass / fail and the top result.",
               "- `results.csv`: every result kept, with its score, chapter match and language.",
               "- `sweep.csv`: the rates at every cutoff from 0.00 to 1.00, per model, kind and language.",
-              "- `run.json`: what was used: golden set hash, models, Qdrant collections, code commit.", ""]
+              "- `run.json`: what was used: golden set hash, models, database and collections, code commit.", ""]
     return "\n".join(lines)
 
 
 class TimedRetriever:
-    """A Retriever that records how long each search takes, in milliseconds (query embedding and Qdrant together),
+    """A Retriever that records how long each search takes, in milliseconds (query embedding and database together),
     and the language of each result's best chunk.
 
     Search groups chunks by item, so a chapter's English and Nepali pages (or a video's two caption languages) come
@@ -681,14 +684,14 @@ def code_commit() -> str:
         return "unknown"
 
 
-def scorable_profiles(client: QdrantClient, models_dir: str, kinds: tuple[str, ...] = KINDS) -> list[Profile]:
+def scorable_profiles(store: VectorStore, models_dir: str, kinds: tuple[str, ...] = KINDS) -> list[Profile]:
     """The models this evaluation can score, in PROFILES order: all pinned files in <models_dir>/<name> and a
-    collection in Qdrant for at least one of the kinds.
+    stored collection for at least one of the kinds.
 
     Unlike retrieval.ready_profiles(), a cutoff is not needed: candidate models are scored here before one is chosen,
     and run_queries() asks every search for all hits anyway. File hashes are checked when the model is loaded.
     """
-    stored = {collection.name for collection in client.get_collections().collections}
+    stored = store.collections()
     return [profile for profile in PROFILES.values()
             if all(os.path.isfile(os.path.join(models_dir, profile.name, name)) for name in profile.files)
             and any(collection_name(kind, profile) in stored for kind in kinds)]
@@ -699,13 +702,13 @@ def run(args: argparse.Namespace) -> int:
     queries = load_golden(args.golden)
     # Labels are checked before any search, so a refused file costs nothing.
     labels = load_labels(args.labels, queries, args.labels_sha256) if args.labels else None
-    client = QdrantClient(url=args.url, timeout=TIMEOUT)
-    ready = [profile.name for profile in scorable_profiles(client, args.models_dir, args.kinds)]
+    store = open_store(args.store, args.url, TIMEOUT)
+    ready = [profile.name for profile in scorable_profiles(store, args.models_dir, args.kinds)]
     models = args.models or ready
     not_ready = [model for model in models if model not in ready]
     if not_ready or not models:
         raise ValueError(f"not ready: {', '.join(not_ready) or 'no model'}; each needs its files in "
-                         f"{args.models_dir}/<model> and its chunks in Qdrant")
+                         f"{args.models_dir}/<model> and its chunks in {args.store}")
     reference = args.reference or models[0]
     if reference not in models:
         raise ValueError(f"--reference {reference} is not among the models scored ({', '.join(models)})")
@@ -738,16 +741,16 @@ def run(args: argparse.Namespace) -> int:
             mongo.close()
     for model in models:
         logger.warning("searching %d questions with %s", len(queries), model)
-        retrievers = build_retrievers(client, args.kinds, PROFILES[model], os.path.join(args.models_dir, model),
+        retrievers = build_retrievers(store, args.kinds, PROFILES[model], os.path.join(args.models_dir, model),
                                       min_score=SHOW_ALL, chunks_per_item=1)
-        stored = {collection.name for collection in client.get_collections().collections}
+        stored = store.collections()
         times[model], result_langs[model] = [], {}
         retrievers = {kind: TimedRetriever(retriever, times[model], result_langs[model])
                       for kind, retriever in retrievers.items()
                       if kind in args.kinds and collection_name(kind, PROFILES[model]) in stored}
         for kind in retrievers:
-            name_in_qdrant = collection_name(kind, PROFILES[model])
-            collections[name_in_qdrant] = client.get_collection(name_in_qdrant).points_count
+            name_in_store = collection_name(kind, PROFILES[model])
+            collections[name_in_store] = store.count(name_in_store)
         hits += run_queries(model, retrievers, queries, args.top_k)
 
     run_info = {"started": started.isoformat(timespec="seconds"), "code_commit": code_commit(), "top_k": args.top_k, "kinds": list(args.kinds),
@@ -756,7 +759,8 @@ def run(args: argparse.Namespace) -> int:
                 "models": {model: {"repo": PROFILES[model].repo, "revision": PROFILES[model].revision,
                                    "profile_cutoff": PROFILES[model].min_score,
                                    "cutoff_by_lang": {lang: cutoffs.of(model, lang) for lang in langs}} for model in models},
-                "qdrant": {"url": args.url, "collections": collections}, "cutoff_args": args.cutoff,
+                "store": {"name": args.store, "url": args.url, "collections": collections},
+                "cutoff_args": args.cutoff,
                 "labels": {"file": os.path.abspath(labels.path), "sha256": labels.sha256,
                            "frozen_sha256_given": bool(args.labels_sha256)} if labels else None,
                 "reference": reference, "regex_baseline": regex_info,
@@ -799,12 +803,13 @@ def main(argv: list[str] | None = None) -> int:
     """Command-line entry point."""
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     args = parse_args(argv)
+    store_errors = STORES[args.store].errors
     try:
         return run(args)
     except RetrievalError as error:
         logger.error("%s", error)
         return 1
-    except (ValueError, OSError, ImportError, ApiException, PyMongoError) as error:
+    except (ValueError, OSError, ImportError, PyMongoError, *store_errors) as error:
         logger.error("%s", error)
         return 2
 

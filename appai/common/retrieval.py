@@ -1,7 +1,7 @@
 """Find the stored chunks closest in meaning to a question.
 
 What: a Retriever turns a question into the best chunks, grouped by item (one video or PDF). DenseRetriever does it in
-one Qdrant query: dense search, then a minimum score, grouped by item.
+one query to the vector database: dense search, then a minimum score, grouped by item.
 Why: callers (command line, app, RAG) depend on Retriever and ItemResult only, so another method can replace the dense
 one without changing them.
 How: imported by appai/cli/search_chunks.py and the Search page. build_retriever() makes the default one;
@@ -14,10 +14,10 @@ Where the question becomes a vector (SEARCH_INFERENCE, read by the caller with i
   needs no model files. The passages keep the vectors built locally; only the question is embedded in the cloud.
 A deploy can limit the models offered to an allowlist (ready_profiles(allowed=...)), so a demo that shares a cluster
 with another stays inside its own model's collections.
-Inputs: a QdrantClient with a collection of appai/cli/index_chunks.py (copied as-is by appai/cli/publish_index.py
-for the cloud), and, in local mode, the local folder of the same model.
+Inputs: a VectorStore (appai/common/stores) or a QdrantClient, with a collection of appai/cli/index_chunks.py (copied
+as-is by appai/cli/publish_index.py for the cloud), and, in local mode, the local folder of the same model.
 Outputs: ItemResult objects, best first; an empty list when nothing reaches the minimum score.
-Side effects: reads local files (local mode) and Qdrant. Writes nothing.
+Side effects: reads local files (local mode) and the vector database. Writes nothing.
 """
 
 import os
@@ -32,6 +32,7 @@ from .chunk_embeddings import load_embeddings
 from .chunk_index import collection_name
 from .chunking import TokenCounter
 from .embedding_profiles import PROFILES, Profile
+from .stores import VectorStore, as_store
 
 LOCAL, CLOUD = "local", "cloud"  # SEARCH_INFERENCE values: where the question is embedded
 # Cloud mode has no local tokenizer to count tokens, so it limits characters instead. Measured 2026-12-07 with the
@@ -98,12 +99,11 @@ class Retriever(Protocol):
         keeps it. Raises RetrievalError when the question can't be searched."""
 
 
-def build_filter(filters: SearchFilters) -> models.Filter | None:
-    """The Qdrant filter. Every filter is made here, so a new one (such as grade) is added in one place."""
+def build_filter(filters: SearchFilters) -> dict[str, str]:
+    """The filter as a store takes it. Every filter is made here, so a new one (such as grade) is added in one
+    place."""
     wanted = {"lang": filters.lang, "ch_id": filters.ch_id}
-    must = [models.FieldCondition(key=key, match=models.MatchValue(value=value))
-            for key, value in wanted.items() if value is not None]
-    return models.Filter(must=must) if must else None
+    return {key: value for key, value in wanted.items() if value is not None}
 
 
 def inference_mode(value: str | None) -> str:
@@ -119,7 +119,8 @@ def inference_mode(value: str | None) -> str:
 
 
 class QueryEncoder(Protocol):
-    """Turns a question into what Qdrant's query takes: a vector (local) or a Document to embed (cloud)."""
+    """Turns a question into what a store's search takes: a vector (local) or, with Qdrant Cloud only, a Document to
+    embed (cloud)."""
 
     def check(self, question: str) -> None:
         """Raises RetrievalError when the question can't be embedded. Cheap: no model run, no request."""
@@ -181,9 +182,9 @@ class CloudQueryEncoder:
 class DenseRetriever:
     """Dense search with a minimum score, grouped by item."""
 
-    def __init__(self, client: QdrantClient, collection: str, encoder: QueryEncoder, config: RetrievalConfig):
-        """Args: the client, a collection, the encoder of the model that made its vectors, the config."""
-        self._client, self._collection, self._encoder, self._config = client, collection, encoder, config
+    def __init__(self, store: VectorStore, collection: str, encoder: QueryEncoder, config: RetrievalConfig):
+        """Args: the store, a collection, the encoder of the model that made its vectors, the config."""
+        self._store, self._collection, self._encoder, self._config = store, collection, encoder, config
 
     def search(self, question: str, filters: SearchFilters = SearchFilters(),
                min_score: float | None = None, items: int | None = None) -> list[ItemResult]:
@@ -200,26 +201,25 @@ class DenseRetriever:
         if not question:
             raise RetrievalError("the question is empty")
         self._encoder.check(question)  # before any request, as before the encoders existed
-        if not self._client.collection_exists(self._collection):
+        if not self._store.exists(self._collection):
             raise NotIndexedError(f"collection {self._collection} doesn't exist; run appai.cli.index_chunks first")
-        groups = self._client.query_points_groups(
-            self._collection, query=self._encoder.encode(question), group_by="item_id",
-            limit=items, group_size=self._config.chunks_per_item,
-            score_threshold=min_score, query_filter=build_filter(filters), with_payload=True).groups
+        groups = self._store.search(self._collection, self._encoder.encode(question), filters=build_filter(filters),
+                                    min_score=min_score, items=items, chunks_per_item=self._config.chunks_per_item)
         results = []
-        for group in groups:
-            chunks = [ChunkResult(hit.score, hit.payload["text"], hit.payload) for hit in group.hits]
-            results.append(ItemResult(str(group.id), chunks[0].metadata.get("title"), chunks[0].score, chunks))
+        for item_id, hits in groups:
+            chunks = [ChunkResult(hit.score, hit.chunk["text"], hit.chunk) for hit in hits]
+            results.append(ItemResult(item_id, chunks[0].metadata.get("title"), chunks[0].score, chunks))
         return sorted(results, key=lambda item: item.score, reverse=True)
 
 
-def build_retrievers(client: QdrantClient, source_types: tuple[str, ...], profile: Profile, model_dir: str | None,
-                     min_score: float | None = None, *, inference: str = LOCAL,
+def build_retrievers(client: VectorStore | QdrantClient, source_types: tuple[str, ...], profile: Profile,
+                     model_dir: str | None, min_score: float | None = None, *, inference: str = LOCAL,
                      **limits: int) -> dict[str, Retriever]:
     """Builds one retriever per kind of content. They share the model, so it is loaded once.
 
     Args:
-        client: Qdrant. In cloud mode it must be made with cloud_inference=True (qdrant-client 1.15 or later).
+        client: a store, or a Qdrant client. In cloud mode it must be a Qdrant client made with cloud_inference=True
+            (qdrant-client 1.15 or later).
         source_types: "video", "pdf" or both.
         profile: the model that made the stored vectors.
         model_dir: folder with that model's pinned files. Not read in cloud mode (may be None).
@@ -243,28 +243,29 @@ def build_retrievers(client: QdrantClient, source_types: tuple[str, ...], profil
     else:
         counter = TokenCounter(os.path.join(model_dir, "tokenizer.json"), profile.max_tokens, profile.query_prefix)
         encoder = LocalQueryEncoder(load_embeddings(profile, model_dir), counter)
-    return {kind: DenseRetriever(client, collection_name(kind, profile), encoder, config) for kind in source_types}
+    store = as_store(client)
+    return {kind: DenseRetriever(store, collection_name(kind, profile), encoder, config) for kind in source_types}
 
 
-def build_retriever(client: QdrantClient, source_type: str, profile: Profile, model_dir: str,
+def build_retriever(client: VectorStore | QdrantClient, source_type: str, profile: Profile, model_dir: str,
                     min_score: float | None = None, **limits: int) -> Retriever:
     """Builds the retriever for one kind of content. See build_retrievers."""
     return build_retrievers(client, (source_type,), profile, model_dir, min_score, **limits)[source_type]
 
 
-def ready_profiles(client: QdrantClient, models_dir: str | None, source_types: tuple[str, ...],
+def ready_profiles(client: VectorStore | QdrantClient, models_dir: str | None, source_types: tuple[str, ...],
                    include_candidates: bool = False, inference: str = LOCAL,
                    allowed: Collection[str] | None = None) -> list[Profile]:
     """The models a search can use, in PROFILES order.
 
     A model is ready when it has a cutoff, all its pinned files are in <models_dir>/<name>, and at least one of the
-    kinds has its collection in Qdrant. The files are only checked to exist here; build_retrievers() checks their
+    kinds has its collection stored. The files are only checked to exist here; build_retrievers() checks their
     hashes when the model is loaded, so listing stays fast. In cloud mode no file is needed, but the model must have
     a cloud_model and a measured cutoff: candidates are never offered there. With an allowlist, a model outside it is
     never offered, whatever else is ready: the search then only ever names that model's collections.
 
     Args:
-        client: Qdrant.
+        client: a store, or a Qdrant client.
         models_dir: folder with one folder per model. Not read in cloud mode (may be None).
         source_types: "video", "pdf" or both; one stored kind is enough.
         include_candidates: also list models under test, which have no measured cutoff (min_score None). Their caller
@@ -277,7 +278,7 @@ def ready_profiles(client: QdrantClient, models_dir: str | None, source_types: t
 
     Raises:
         ValueError: the inference value is unknown, or the allowlist is empty or names a model PROFILES doesn't know
-            (checked before Qdrant is asked, so a typo is reported as a typo, not as "no model is ready").
+            (checked before the database is asked, so a typo is reported as a typo, not as "no model is ready").
     """
     mode = inference_mode(inference)
     if allowed is not None:
@@ -285,7 +286,7 @@ def ready_profiles(client: QdrantClient, models_dir: str | None, source_types: t
         if not allowed or unknown:
             raise ValueError(f"the allowed models must be known model names; unknown: {', '.join(unknown) or '-'}"
                              f"{'' if allowed else ' (the list is empty)'}")
-    stored = {collection.name for collection in client.get_collections().collections}
+    stored = as_store(client).collections()
 
     def usable(profile: Profile) -> bool:
         if allowed is not None and profile.name not in allowed:
@@ -299,14 +300,14 @@ def ready_profiles(client: QdrantClient, models_dir: str | None, source_types: t
             if usable(profile) and any(collection_name(kind, profile) in stored for kind in source_types)]
 
 
-def stored_items(client: QdrantClient, source_type: str, profile: Profile) -> int | None:
+def stored_items(client: VectorStore | QdrantClient, source_type: str, profile: Profile) -> int | None:
     """Counts the videos or PDFs in the model's collection of this kind (an item in two languages counts twice).
 
     Every item's chunks are numbered from 1 with no gap (checked when they are embedded, chunk_embeddings.py), so
     counting the chunks numbered 1 counts the items, in one exact count query, without reading the payloads.
 
     Args:
-        client: Qdrant.
+        client: a store, or a Qdrant client.
         source_type: "video" or "pdf".
         profile: the model whose collection is counted.
 
@@ -314,10 +315,8 @@ def stored_items(client: QdrantClient, source_type: str, profile: Profile) -> in
         The number of items; None when the collection doesn't exist.
 
     Raises:
-        qdrant_client.http.exceptions.ApiException: Qdrant can't be reached or refuses the query.
+        The store's errors (qdrant_client.http.exceptions.ApiException for Qdrant): the database can't be reached or
+            refuses the query.
     """
-    name = collection_name(source_type, profile)
-    if not client.collection_exists(name):
-        return None
-    first_chunks = models.Filter(must=[models.FieldCondition(key="chunk_no", match=models.MatchValue(value=1))])
-    return client.count(name, count_filter=first_chunks, exact=True).count
+    store, name = as_store(client), collection_name(source_type, profile)
+    return store.count(name, {"chunk_no": 1}) if store.exists(name) else None
