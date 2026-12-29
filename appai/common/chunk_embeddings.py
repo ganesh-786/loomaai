@@ -23,8 +23,8 @@ import numpy as np
 from langchain_core.embeddings import Embeddings
 from tokenizers import Tokenizer
 
-from .chunk_sources import PDF, VIDEO
-from .chunking import PDF_CHUNKER, VIDEO_CHUNKER
+from .chunk_sources import PDF, RESOURCE, VIDEO
+from .chunking import PDF_CHUNKER, RESOURCE_CHUNKER, VIDEO_CHUNKER
 from .chunking import SCHEMA as CHUNK_SCHEMA
 from .chunking import TokenCounter
 from .embedding_profiles import CLS, ONNX, SENTENCE, STATIC, Profile, sha256_file, verify_model
@@ -36,7 +36,7 @@ CHUNKS_FILE, VECTORS_FILE, MANIFEST_FILE = "chunks.jsonl", "vectors.npy", "manif
 UNIT_TOLERANCE = 1e-4  # float32 rounding is about 1e-7; mpnet and e5 both return unit vectors
 LOG_EVERY = 500        # texts
 # Chunks of an older chunker must not be mixed into an index of current ones.
-CURRENT_CHUNKER = {PDF: PDF_CHUNKER, VIDEO: VIDEO_CHUNKER}
+CURRENT_CHUNKER = {PDF: PDF_CHUNKER, VIDEO: VIDEO_CHUNKER, RESOURCE: RESOURCE_CHUNKER}
 
 
 class EmbeddingError(Exception):
@@ -64,7 +64,7 @@ def parse_chunks(data: bytes) -> list[dict]:
 
 def _check_chunk(chunk: dict, where: str, profile: Profile, counter: TokenCounter) -> None:
     _require(chunk.get("schema") == CHUNK_SCHEMA, where, f"schema {chunk.get('schema')!r}")
-    _require(chunk.get("source_type") in (PDF, VIDEO), where, f"source_type {chunk.get('source_type')!r}")
+    _require(chunk.get("source_type") in CURRENT_CHUNKER, where, f"source_type {chunk.get('source_type')!r}")
     for key in ("text", "text_sha256", "chunk_id", "chunker", "item_id", "lang"):
         _require(isinstance(chunk.get(key), str), where, f"{key} is missing or not text")
     for key in ("chunk_no", "chunk_count", "n_tokens"):

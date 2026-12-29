@@ -58,4 +58,5 @@ A type in the list without a module is counted as left out.
    | `metadata(record)` | the metadata columns; `item_metadata()` gives the shared ones |
 
 2. Add it to `RESOURCE_TYPES` in `appai/common/resource_types/__init__.py`.
-3. Add its row to the table above.
+3. Add its splitting rule to `RESOURCE_SEPARATORS` in `appai/common/chunking.py`.
+4. Add its row to the table above.

@@ -1,8 +1,8 @@
-"""Embed one chunking run (PDF or video) and write its vectors.
+"""Embed one chunking run (PDFs, videos or other resources) and write its vectors.
 
 What: checks the chunks and the model, embeds every chunk, checks the vectors and writes them with a manifest.
-Why: vectors are tested as files before any database is involved, and one run holds one kind, so PDF and video
-indexes are built separately.
+Why: vectors are tested as files before any database is involved, and one run holds one kind, so the PDF, video and
+resource indexes are built separately.
 How (build plane only; the Looma Box never runs it):
     python -m appai.cli.embed_chunks --chunks data/chunks/<run> --profile e5-small --model-dir <folder>   # dry run
     ... --write                                                                                # writes the output
