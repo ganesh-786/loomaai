@@ -9,7 +9,7 @@ import unittest
 
 from appai.common.text_cleaning import (clean_text_layer_pages, clean_transcript_text, join_line_break_hyphens,
                                         low_devanagari, normalize_unicode, ocr_fragments, remove_running_lines,
-                                        script_language, tidy_whitespace)
+                                        script_language, tidy_whitespace, transcript_tables)
 
 FOOTER = "Science and Technology, Grade 10"
 
@@ -298,6 +298,20 @@ class CleanTranscriptTextTest(unittest.TestCase):  # M1-M9
     def test_a_table_row_with_only_empty_cells_is_dropped(self):
         text, _ = clean_transcript_text("[Table]\nMetal | Non Metal\n | \n |  | \n[End table]\nNext")
         self.assertEqual(text, "Metal; Non Metal\nNext")
+
+    def test_transcript_tables_match_the_cleaned_page(self):
+        raw = ("Compare:\n[Table]\nshell | in[blank] | max[cut off]\nL |  | 8\n[End table]\nNext\n"
+               "[Table]\nMetal | Use\n[End table]\n[Figure description: Picture: a nail.]")
+        text, _ = clean_transcript_text(raw)
+        first, second = transcript_tables(raw)
+        self.assertEqual(first, {"text": "shell; in; max\nL; ; 8", "first_cells": ["shell", "in", "max"], "columns": 3,
+                                 "ends_page": False})
+        self.assertEqual((second["text"], second["ends_page"]), ("Metal; Use", True))  # only a picture follows
+        for table in (first, second):
+            self.assertIn(table["text"], text)
+
+    def test_a_page_without_a_closed_table_has_no_tables(self):
+        self.assertEqual(transcript_tables("Text\n[Table]\nMetal | Use"), [])
 
     def test_concept_map_keeps_arrows_and_drops_blanks(self):
         text, counts = clean_transcript_text(

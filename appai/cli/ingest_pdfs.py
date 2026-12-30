@@ -31,6 +31,10 @@ How (build plane only; the Looma Box never runs it):
     - Duplicates: items of one language with nearly the same text share a duplicate_group (none is dropped).
     - Metadata: grade set, subjects from the textbooks collection, detected language for a pdf/worksheet without
       lang, curation issues and per-page validation flags (appai/common/page_metadata.py).
+    - Sample checks: --sample-check <transcript run>=<answer sheet> records on that run's pages how many pages of a
+      random sample a person found correct. It describes the run, so a page's own "checked" flag doesn't change.
+    - Tables: where each table of a transcript page sits in the text and which row is its header, also when the table
+      goes on from the page before (appai/common/table_headers.py). The text itself doesn't change.
 Inputs: MONGO_URI (default mongodb://localhost:47017, as in the Makefile), MONGO_DB (looma), CONTENT_DIR or
     --content-dir (Looma's content layout), transcript run folders, TRANSCRIPTS_ALLOW_UNREVIEWED=1 or
     --allow-unreviewed, OCR run folders (--ocr), CODE_COMMIT (recorded in the report).
@@ -48,6 +52,7 @@ import json
 import logging
 import os
 import platform
+import re
 import resource
 import sys
 import time
@@ -65,8 +70,9 @@ from ..common.activity_pdf import PdfActivity
 from ..common import near_duplicates, ocr_text
 from ..common.near_duplicates import duplicate_groups
 from ..common.ocr_text import build_lexicon, choose_page_text, load_ocr_runs
-from ..common.page_metadata import (SCHEMA, build_page_record, page_validation, printed_page_offset,
+from ..common.page_metadata import (SCHEMA, book_titles, build_page_record, page_validation, printed_page_offset,
                                     resolve_printed_page, subject_map)
+from ..common.table_headers import item_tables
 from ..common.text_cleaning import (clean_text_layer_pages, clean_transcript_text, low_devanagari, ocr_fragments,
                                     script_language)
 from ..common.transcripts import load_transcript_runs
@@ -85,6 +91,9 @@ CONTEXT_PAGES = 10
 DEFAULT_MONGO_URI = "mongodb://localhost:47017"   # Makefile:12
 DEFAULT_OUT_DIR = os.path.join("data", "ingest")
 MONGO_TIMEOUT_MS = 5000
+SAMPLE_RESULT = re.compile(r"(\d+) correct, (\d+) wrong")   # the result line of a review sheet's answers
+SAMPLE_MARKED = re.compile(r"(\d+) of (\d+) marked")
+SAMPLE_PASS_SHARE = 0.9   # the pass marks fixed before the 2026-12-26 checks: 22 of 24 and 12 of 13 pages
 
 
 class ConfigError(Exception):
@@ -107,6 +116,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--allow-unreviewed", action="store_true",
                         default=os.environ.get("TRANSCRIPTS_ALLOW_UNREVIEWED") == "1",
                         help="use unreviewed transcripts too (rejected ones never)")
+    parser.add_argument("--sample-check", action="append", default=[], metavar="RUN=FILE",
+                        help="answer sheet of a person's sample check of a transcript run (repeatable)")
     parser.add_argument("--write", action="store_true", help="write pages.jsonl and report.json")
     parser.add_argument("--out", default=os.environ.get("INGEST_OUT_DIR", DEFAULT_OUT_DIR), help="output root")
     parser.add_argument("--run-id", help="override the generated run id")
@@ -124,6 +135,45 @@ def check_content_dir(content_dir: str | None) -> str:
     if not os.path.isdir(content_dir) or not os.listdir(content_dir):
         raise ConfigError(f"content folder {content_dir!r} is missing or empty")
     return content_dir
+
+
+def load_sample_checks(specs: list[str], loaded_runs: set[str]) -> dict[str, dict]:
+    """Reads the answer sheets of sample checks: how many pages of a transcript run a person checked and found correct.
+
+    Args:
+        specs: "<transcript run>=<answer sheet>" values; the sheet has a line "N correct, M wrong".
+        loaded_runs: names of the transcript runs in use.
+
+    Returns:
+        {run: {"run", "pages_checked", "pages_correct", "passed", "evidence" (file name), "evidence_sha256"}}.
+
+    Raises:
+        ConfigError: a sheet that can't be read, has no result or is unfinished, or a run that isn't loaded. A wrong
+            claim that pages were checked is worse than no claim, so the ingest stops.
+    """
+    checks: dict[str, dict] = {}
+    for spec in specs:
+        run_name, separator, path = spec.partition("=")
+        if not (run_name and separator and path):
+            raise ConfigError(f"--sample-check {spec!r}: use <transcript run>=<answer sheet>")
+        if run_name not in loaded_runs or run_name in checks:
+            raise ConfigError(f"--sample-check: run {run_name!r} is not loaded with --transcripts, or is given twice")
+        try:
+            with open(path, "rb") as handle:
+                data = handle.read()
+            sheet = data.decode("utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            raise ConfigError(f"--sample-check {path}: {error}") from error
+        result, marked = SAMPLE_RESULT.search(sheet), SAMPLE_MARKED.search(sheet)
+        correct, wrong = map(int, result.groups()) if result else (0, 0)
+        if not correct + wrong:
+            raise ConfigError(f"--sample-check {path}: no line with 'N correct, M wrong'")
+        if marked and marked.group(1) != marked.group(2):
+            raise ConfigError(f"--sample-check {path}: the check is not finished ({marked.group(0)})")
+        checks[run_name] = {"run": run_name, "pages_checked": correct + wrong, "pages_correct": correct,
+                            "passed": correct >= SAMPLE_PASS_SHARE * (correct + wrong),
+                            "evidence": os.path.basename(path), "evidence_sha256": hashlib.sha256(data).hexdigest()}
+    return checks
 
 
 def select_items(db, args: argparse.Namespace) -> tuple[list[dict], list[dict]]:
@@ -182,7 +232,8 @@ def _context_texts(data: bytes, first_page: int, last_page: int) -> list[str]:
 
 def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed: bool,
                 run_id: str, langs: tuple[str, ...] = ("en",), edition: str = "en",
-                subject_by_prefix: dict[str, str] | None = None) -> tuple[list[dict], dict, dict]:
+                subject_by_prefix: dict[str, str] | None = None,
+                book_by_prefix: dict[str, dict] | None = None) -> tuple[list[dict], dict, dict]:
     """Plumbing, cleaning and metadata for one activity (for a chapter: one language edition of it).
 
     Args:
@@ -191,6 +242,7 @@ def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed:
             not requested, it is skipped after reading ("language_not_in_scope", detail "detected np").
         edition: for a chapter, the edition to read ("en" or "np"); ignored for other items.
         subject_by_prefix: page_metadata.subject_map() of the textbooks collection.
+        book_by_prefix: page_metadata.book_titles() of the textbooks collection.
 
     Returns:
         (page records, item report, cleaning details {"removed_lines", "hyphens"} with PDF page numbers).
@@ -245,7 +297,7 @@ def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed:
     offset_vote = printed_page_offset(cleaning["removed_lines"], pdf_pages)
     base = activity.payload() if "dn" in item else {"collection": "activities", "source_id": str(item["_id"]),
                                                      "title": None}
-    records, methods = [], Counter()
+    records, methods, raw_texts = [], Counter(), []
     for index, pdf_page in enumerate(pdf_pages):
         choice = transcripts.choose(source.relative_path, file_sha256, pdf_page, allow_unreviewed)
         removed = [r for r in cleaning["removed_lines"] if r["page_index"] == index]
@@ -278,8 +330,13 @@ def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed:
             run_id=run_id, item=item, base=base, lang=lang, relative_path=source.relative_path,
             file_sha256=file_sha256, pdf_page=pdf_page, printed_page=printed, text=text,
             fallback_reason=choice.fallback_reason, transcript=choice.page, cleaning=page_cleaning,
-            lang_source=lang_source, subject_by_prefix=subject_by_prefix))
+            lang_source=lang_source, subject_by_prefix=subject_by_prefix, book_by_prefix=book_by_prefix))
+        raw_texts.append(choice.page.text if choice.page else None)
         methods[records[-1]["text_method"]] += 1
+    # Cleaning drops the [Table] marks, so the tables are recorded here, over the whole item: one can go on for pages.
+    tables = item_tables(zip(pdf_pages, (record["text"] for record in records), raw_texts), file_sha256)
+    for record in records:
+        record["tables"] = tables[record["source"]["pdf_page"]]
     report.update(pages=len(records), file=source.relative_path, file_sha256=file_sha256,
                   page_range=[pdf_pages[0], pdf_pages[-1]], methods=dict(methods), printed_page_offset=offset_vote,
                   grade_source=records[0]["looma"]["grade"]["source"], lang_source=lang_source,
@@ -405,6 +462,7 @@ def metadata_issue_list(records: list[dict]) -> list[dict]:
             continue
         seen.add(key)
         issues.append({"item_id": key[0], "lang": key[1], "ft": record["source"]["ft"], "dn": looma["dn"],
+                       "ndn": looma["ndn"], "main_subject": record["derived"]["main_subject"],
                        "file": record["source"]["file"], "issues": looma["issues"], "grade": looma["grade"],
                        "linked_chapter_grades": looma["linked_chapter_grades"], "grades": looma["grades"],
                        "subject_keys": looma["subject"], "subjects": looma["subjects"], "lang_raw": looma["lang_raw"]})
@@ -456,8 +514,15 @@ def run(args: argparse.Namespace, db) -> int:
         logger.error("%s", error)
         return 2
     transcripts = load_transcript_runs(args.transcripts)
+    try:
+        sample_checks = load_sample_checks(args.sample_check, {loaded["run"] for loaded in transcripts.runs})
+    except ConfigError as error:
+        logger.error("%s", error)
+        return 2
     ocr_index = load_ocr_runs(args.ocr)
-    subject_by_prefix, subject_problems = subject_map(db.textbooks.find({}, {"prefix": 1, "subject": 1}))
+    textbooks = list(db.textbooks.find({}, {"prefix": 1, "subject": 1, "dn": 1, "ndn": 1}))
+    subject_by_prefix, subject_problems = subject_map(textbooks)
+    book_by_prefix = book_titles(textbooks)
 
     records, removed_lines, hyphens = [], [], []
     langs = tuple(args.lang)
@@ -466,7 +531,7 @@ def run(args: argparse.Namespace, db) -> int:
         for edition in (langs if item.get("ft") == "chapter" else ("en",)):
             item_records, item_report, details = ingest_item(item, db, content_dir, transcripts,
                                                              args.allow_unreviewed, run_id, langs, edition,
-                                                             subject_by_prefix)
+                                                             subject_by_prefix, book_by_prefix)
             records += item_records
             item_reports.append(item_report)
             removed_lines += [dict(d, item_id=item_report["item_id"]) for d in details["removed_lines"]]
@@ -481,6 +546,8 @@ def run(args: argparse.Namespace, db) -> int:
     duplicate_pairs = assign_duplicate_groups(records)
     for record in records:
         record["validation"] = page_validation(record)
+        if record["transcript"]:
+            record["sample_check"] = sample_checks.get(record["transcript"]["run"])
     issue_list = metadata_issue_list(records)
 
     markers = Counter()
@@ -498,6 +565,8 @@ def run(args: argparse.Namespace, db) -> int:
         "printed_page_source": dict(Counter(r["source"]["printed_page_source"] for r in records)),
         "grade_source": dict(Counter(r["grade_source"] for r in item_reports if r.get("grade_source"))),
         "review_status": dict(Counter(r["review_status"] for r in records)),
+        "sample_check": dict(Counter("none" if not r["sample_check"] else "passed" if r["sample_check"]["passed"]
+                                     else "failed" for r in records)),
         "empty_pages": sum(1 for r in records if not r["text"]),
         "ocr_fragment_pages": sum(1 for r in records if "ocr_fragments" in r["cleaning"]),
         "short_line_pages_kept": sum(1 for r in records if "short_lines_kept" in r["cleaning"]),
@@ -512,6 +581,9 @@ def run(args: argparse.Namespace, db) -> int:
                                                            for code in i["issues"]})),
         "lang_source": dict(Counter(r["looma"]["lang_source"] for r in records)),
         "subject_source": dict(Counter(r["looma"]["subject_source"] for r in records)),
+        "main_subject": dict(Counter(str(r["derived"]["main_subject"]) for r in records)),
+        "main_subject_source": dict(Counter(r["derived"]["main_subject_source"] for r in records)),
+        "tables": dict(Counter(table["header_source"] for r in records for table in r["tables"] or [])),
         "duplicate_groups": len({r["duplicate_group"] for r in records if r["duplicate_group"]}),
     }
     # A page whose text layer held only the footer (10S04 p93 is a concept-map image) keeps its record for
@@ -535,9 +607,10 @@ def run(args: argparse.Namespace, db) -> int:
         "versions": {"python": platform.python_version(), "pymupdf": fitz.VersionBind},
         "config": {"content_dir": content_dir, "transcripts": args.transcripts,
                    "allow_unreviewed": args.allow_unreviewed, "ocr": args.ocr, "ch_id": args.ch_id,
-                   "linked": args.linked,
+                   "linked": args.linked, "sample_check": args.sample_check,
                    "activity_id": args.activity_id, "all": args.all, "lang": args.lang, "mongo_db": args.mongo_db},
         "transcript_runs": transcripts.runs, "transcript_problems": transcripts.problems,
+        "sample_checks": [sample_checks[name] for name in sorted(sample_checks)],
         "ocr_runs": ocr_index.runs, "ocr_problems": ocr_index.problems,
         "text_check_rules": {name: getattr(ocr_text, name) for name in (
             "MIN_WORD_CHARS", "LEXICON_MIN_PAGES", "JUDGE_MIN_WORDS", "GARBAGE_MAX_SHARE", "CUT_OFF_RATIO",

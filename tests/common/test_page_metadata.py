@@ -5,9 +5,10 @@ Run: python -m unittest discover -s tests -t .   (offline)
 
 import unittest
 
-from appai.common.page_metadata import (SCHEMA, build_page_record, chapter_grade, chapter_prefix, item_grade,
-                                        item_grades, item_subjects, metadata_issues, normalize_ch_ids, page_validation,
-                                        subject_map,
+from appai.common.page_metadata import (SCHEMA, book_titles, build_page_record, chapter_grade, chapter_numbers,
+                                        chapter_prefix, clean_title, item_grade, item_grades, item_subjects,
+                                        main_subject, metadata_issues, normalize_ch_ids, page_validation,
+                                        subject_map, topic_path,
                                         parse_grade, printed_page_offset, resolve_printed_page)
 from appai.common.transcripts import TranscriptPage
 
@@ -247,6 +248,21 @@ class MetadataIssuesTest(unittest.TestCase):  # problems 1, 2, 3 and 5 reported,
         self.assertEqual(self.issues({"ft": "pdf", "lang": "en", "key1": "Science"}), ["grade_missing",
                                                                                        "subject_missing"])
 
+    def test_two_names_of_one_subject_are_not_an_issue(self):
+        # corpus v4 (2026-12-26): 296 of 299 maths pages were flagged only because key1 says "Mathematics", not "math".
+        maths = dict(CHAPTER, ID="10M02", key1="Mathematics", key2="Arithmetic")
+        self.assertEqual(self.issues(maths), [])
+        for prefix, subject in (("10EN", "english"), ("10N", "nepali")):  # 407 chapters say "Language"
+            language = dict(CHAPTER, ID=f"{prefix}01", key1="Language")
+            self.assertEqual(self.issues(language, subjects={prefix: subject}), [])
+        self.assertEqual(self.issues(dict(CHAPTER, key1="Language")), ["chapter_key1_differs_from_textbook_subject"])
+
+    def test_untidy_titles_and_misspelled_topics_are_reported(self):
+        self.assertEqual(self.issues(dict(CHAPTER, dn="Classification of  Living Beings")), ["title_untidy"])
+        self.assertEqual(self.issues(dict(CHAPTER, ndn="विपत् पहिचान गरौं :")), ["title_untidy"])
+        self.assertEqual(self.issues(dict(CHAPTER, key3="Electroagnetism")), ["topic_misspelled"])
+        self.assertEqual(self.issues(dict(CHAPTER, key2="biology")), [])  # letter case alone is not worth a report
+
     def test_a_finer_pdf_key1_is_not_an_issue(self):
         self.assertEqual(self.issues(dict(GENE_GUIDE, key1="Physics", ch_id=["10S04"])), [])  # part of science
 
@@ -278,6 +294,109 @@ class RecordAdditionsTest(unittest.TestCase):
     def test_a_chapter_edition_is_the_language_source(self):
         looma = self.record(item=CHAPTER, lang="np", subject_by_prefix=SUBJECTS)["looma"]
         self.assertEqual((looma["lang"], looma["lang_source"], looma["lang_raw"]), ("np", "edition", "en"))
+
+
+class CleanTitleTest(unittest.TestCase):  # derived titles for display and embedding; dn/ndn stay as stored
+    def test_spaces_and_trailing_punctuation_are_tidied(self):
+        self.assertEqual(clean_title("Classification of  Living Beings"), "Classification of Living Beings")
+        self.assertEqual(clean_title(" विपत् पहिचान गरौं : "), "विपत् पहिचान गरौं")
+        self.assertEqual(clean_title("Heat\u00a0and\nLight -"), "Heat and Light")
+
+    def test_meaningful_punctuation_and_devanagari_signs_stay(self):
+        for title in ("What is force?", "pH Scale (Basics)", "दुःख", "नेपाल सरकारः", "Faraday's Law Guide"):
+            self.assertEqual(clean_title(title), title)
+
+    def test_no_title_is_none(self):
+        self.assertEqual([clean_title(v) for v in (None, "", "  ", ":", 5)], [None] * 5)
+
+
+class TopicPathTest(unittest.TestCase):  # key2-key4 tidied; the keys themselves stay as stored
+    def topics(self, *keys):
+        return topic_path(dict(zip(("key2", "key3", "key4"), keys)))
+
+    def test_letter_case_blanks_and_known_typos_are_tidied(self):
+        self.assertEqual(self.topics("physics", None, ""), ["Physics"])
+        self.assertEqual(self.topics("Physics", "Electroagnetism", "Wave"), ["Physics", "Electromagnetism", "Wave"])
+        self.assertEqual(self.topics("Numbers ", "Date and time", "DNA"), ["Numbers", "Date and Time", "DNA"])
+
+    def test_a_catch_all_becomes_its_topic_and_repeats_are_dropped(self):
+        self.assertEqual(self.topics("Biology", "Other Biology", "Evolution"), ["Biology", "Evolution"])
+        self.assertEqual(self.topics("Technology", "Other Innovations", None), ["Technology", "Innovations"])
+        self.assertEqual(self.topics("Community", "Other", None), ["Community"])
+
+    def test_no_keys_give_an_empty_path(self):
+        self.assertEqual((self.topics(), topic_path({"key2": 5})), ([], []))
+
+
+class MainSubjectTest(unittest.TestCase):  # one subject per item for a filter; "subjects" keeps every linked one
+    def subject(self, item, subjects=SUBJECTS):
+        return main_subject(item, item_subjects(item, subjects))
+
+    def test_a_chapter_takes_its_textbook_not_key1(self):
+        self.assertEqual(self.subject(dict(CHAPTER, ID="10S08", key1="Math")), ("science", "chapter_id"))
+
+    def test_a_pdf_takes_its_own_key1_so_a_stray_link_adds_no_subject(self):
+        isotopes = dict(GENE_GUIDE, ch_id=["10S04", "9EN08"])
+        subjects = dict(SUBJECTS, **{"9EN": "english"})
+        self.assertEqual(item_subjects(isotopes, subjects)["subjects"], ["english", "science"])
+        self.assertEqual(self.subject(isotopes, subjects), ("science", "key1"))
+        self.assertEqual(self.subject(dict(GENE_GUIDE, key1="Mathematics")), ("math", "key1"))
+
+    def test_without_key1_one_linked_subject_is_used_and_two_are_not_guessed(self):
+        self.assertEqual(self.subject(dict(GENE_GUIDE, key1=None)), ("science", "linked_chapters"))
+        self.assertEqual(self.subject(dict(GENE_GUIDE, key1="", ch_id=["10S04", "5SS07.03"])), (None, "none"))
+        self.assertEqual(self.subject({"ft": "pdf"}), (None, "none"))
+
+    def test_language_means_the_linked_english_or_nepali_book(self):
+        subjects = {"9EN": "english", "9N": "nepali", "9S": "science"}
+        item = dict(GENE_GUIDE, key1="Language")
+        self.assertEqual(self.subject(dict(item, ch_id=["9EN01", "9S01"]), subjects), ("english", "linked_chapters"))
+        self.assertEqual(self.subject(dict(item, ch_id=["9S01"]), subjects), (None, "none"))
+        self.assertEqual(self.subject(dict(item, ch_id=["9EN01", "9N01"]), subjects), (None, "none"))
+
+
+class BookTest(unittest.TestCase):
+    def test_chapter_numbers_come_from_the_id(self):
+        self.assertEqual([chapter_numbers(v) for v in ("10S04", "5SS07.03", "Glossary", None)],
+                         [(4, None), (7, 3), (None, None), (None, None)])
+
+    def test_book_titles_are_tidied_per_edition(self):
+        books = [{"prefix": "10M", "dn": "Grade 10 Math", "ndn": "कक्षा 10  गणित"}, {"prefix": "5SS", "dn": ""},
+                 {"dn": "no prefix"}]
+        self.assertEqual(book_titles(books), {"10M": {"en": "Grade 10 Math", "np": "कक्षा 10 गणित"},
+                                              "5SS": {"en": None, "np": None}})
+
+
+class DerivedBlockTest(unittest.TestCase):
+    BOOKS = {"10S": {"en": "Grade 10 Science", "np": "कक्षा 10 बिज्ञान"}}
+
+    def derived(self, item, lang="en", **extra):
+        extra.setdefault("book_by_prefix", self.BOOKS)
+        record = build_page_record(run_id="r", item=item, base={"collection": "activities", "source_id": "x",
+                                   "title": item.get("dn")}, lang=lang, relative_path="f.pdf", file_sha256="f" * 64,
+                                   pdf_page=1, printed_page=(None, "none"), text="Some text", fallback_reason=None,
+                                   transcript=None, cleaning={}, subject_by_prefix=SUBJECTS, **extra)
+        self.assertIsNone(record["sample_check"])  # the ingest fills it for a run with a passed or failed check
+        return record
+
+    def test_a_chapter_gets_clean_titles_topics_and_its_place_in_the_book(self):
+        item = dict(CHAPTER, dn="Heredity :")
+        record = self.derived(item)
+        self.assertEqual(record["derived"], {
+            "title_en": "Heredity", "title_np": "वंशानुक्रम", "main_subject": "science",
+            "main_subject_source": "chapter_id", "topics": ["Biology", "Evolution"], "book_title_en": "Grade 10 Science",
+            "book_title_np": "कक्षा 10 बिज्ञान", "chapter_no": 4, "lesson_no": None, "content_source": None})
+        self.assertEqual((record["looma"]["dn"], record["looma"]["subject"]["key3"]), ("Heredity :", "Other Biology"))
+
+    def test_a_pdf_has_a_source_but_no_book(self):
+        derived = self.derived(dict(GENE_GUIDE, src=" PhET "))["derived"]
+        self.assertEqual((derived["content_source"], derived["topics"]), ("PhET", ["Biology", "Cells", "DNA"]))
+        self.assertEqual([derived[k] for k in ("book_title_en", "book_title_np", "chapter_no", "lesson_no")],
+                         [None] * 4)  # a linked chapter's number must not look like the PDF's own
+
+    def test_missing_values_are_null_not_guessed(self):
+        derived = self.derived({"ft": "pdf", "src": ""}, book_by_prefix=None)["derived"]
+        self.assertEqual({k: v for k, v in derived.items() if v}, {"main_subject_source": "none"})
 
 
 class ValidationTest(unittest.TestCase):  # problem 7: machine checks, kept apart from the human "checked" flag

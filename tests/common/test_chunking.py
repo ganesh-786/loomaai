@@ -192,6 +192,112 @@ class PdfChunkTest(ChunkCase):
         self.assertEqual((m["grades"], m["subjects"], m["duplicate_group"], m["validation_flags"]),
                          ([10], [], None, []))
 
+    DERIVED = {"title_en": "Heredity", "title_np": "वंशानुक्रम", "main_subject": "science",
+               "main_subject_source": "chapter_id", "topics": ["Biology", "Evolution"],
+               "book_title_en": "Grade 10 Science", "book_title_np": "कक्षा 10 बिज्ञान", "chapter_no": 4,
+               "lesson_no": None, "content_source": None}
+
+    def test_the_clean_metadata_of_the_page_reaches_the_chunk(self):
+        item = pdf_item([(77, "Cells divide.")])
+        item.rows[0]["looma"].update(dn="Heredity  :", subjects=["english", "science"])
+        item.rows[0]["derived"] = self.DERIVED
+        m = self.chain().invoke(item)[0].metadata
+        self.assertEqual((m["title"], m["title_np"]), ("Heredity", "वंशानुक्रम"))  # tidied, not "Heredity  :"
+        self.assertEqual((m["main_subject"], m["main_subject_source"], m["topics"]),
+                         ("science", "chapter_id", ["Biology", "Evolution"]))
+        self.assertEqual((m["book_title"], m["book_title_np"], m["chapter_no"], m["lesson_no"], m["content_source"]),
+                         ("Grade 10 Science", "कक्षा 10 बिज्ञान", 4, None, None))
+        # The stored values stay next to the tidied ones.
+        self.assertEqual((m["subjects"], m["subject"]["key1"]), (["english", "science"], "Science"))
+
+    def test_rows_from_before_the_clean_metadata_keep_their_stored_title(self):
+        m = self.chain().invoke(pdf_item([(77, "Cells divide.")]))[0].metadata
+        self.assertEqual((m["title"], m["title_np"], m["main_subject"], m["topics"], m["chapter_no"]),
+                         ("Heredity", "वंशानुक्रम", None, [], None))
+        self.assertFalse(m["sample_passed"])
+
+    def test_sample_passed_needs_a_passed_check_on_every_page(self):
+        passed, failed = {"run": "T", "passed": True}, {"run": "U", "passed": False}
+        for checks, expected in (((passed, passed), True), ((passed, None), False), ((passed, failed), False)):
+            item = pdf_item([(1, "It has many"), (2, "parts inside.")])
+            for row, check in zip(item.rows, checks):
+                row["sample_check"] = check
+            m = self.chain().invoke(item)[0].metadata
+            with self.subTest(checks):
+                self.assertEqual((m["pdf_pages"], m["sample_passed"], m["checked"]), ([1, 2], expected, False))
+
+    def test_metadata_does_not_change_the_text_or_the_ids(self):
+        plain, rich = pdf_item([(77, "Cells divide.")]), pdf_item([(77, "Cells divide.")])
+        rich.rows[0]["derived"] = self.DERIVED
+        before, after = self.chain().invoke(plain)[0], self.chain().invoke(rich)[0]
+        self.assertEqual((before.id, before.page_content), (after.id, after.page_content))
+
+
+class TableHeaderTest(ChunkCase):
+    """A chunk with table rows but not their column names carries the names in table_header."""
+
+    HEADER = "No; Name; Work"
+    ROWS = [f"{n}; bee{n}; does job number {n} for the hive" for n in range(1, 9)]
+
+    def item(self, header_source="first_row", header=HEADER, with_tables=True):
+        text = "Bees share work.\n" + "\n".join([self.HEADER, *self.ROWS])
+        item = pdf_item([(77, text)])
+        if with_tables:
+            item.rows[0]["tables"] = [{"start": 17, "end": len(text), "rows": 9, "columns": 3, "header": header,
+                                       "header_source": header_source}]
+        return item
+
+    def check(self, documents, with_header, without_rows=(None, None)):
+        """Each chunk with rows but not the header line must have with_header; the others without_rows."""
+        lacking = 0
+        for document in documents:
+            lines = document.page_content.split("\n")
+            lacks = any("; bee" in line for line in lines) and self.HEADER not in lines
+            lacking += lacks
+            self.assertEqual((document.metadata["table_header"], document.metadata["table_header_source"]),
+                             with_header if lacks else without_rows, document.page_content)
+        self.assertGreater(lacking, 1)
+
+    def test_later_chunks_of_a_split_table_get_its_header(self):
+        self.check(self.chain().invoke(self.item()), (self.HEADER, "first_row"))
+
+    def test_text_and_ids_do_not_change(self):
+        plain, marked = (self.chain().invoke(self.item(with_tables=flag)) for flag in (False, True))
+        self.assertEqual([(d.id, d.page_content) for d in plain], [(d.id, d.page_content) for d in marked])
+
+    def test_a_table_without_header_says_so(self):
+        documents = self.chain().invoke(self.item("no_header", None))
+        self.assertEqual([(d.metadata["table_header"], d.metadata["table_header_source"]) for d in documents],
+                         [(None, "no_header" if ";" in d.page_content else None) for d in documents])
+
+    def test_a_table_on_the_second_page_of_a_sentence_is_found(self):
+        item = pdf_item([(1, "The bees of the hive do"), (2, "work.\n" + "\n".join([self.HEADER, *self.ROWS]))])
+        item.rows[1]["tables"] = [{"start": 6, "end": len(item.rows[1]["text"]), "rows": 9, "columns": 3,
+                                   "header": self.HEADER, "header_source": "first_row"}]
+        documents = self.chain().invoke(item)
+        self.assertEqual(documents[0].metadata["pdf_pages"], [1, 2])
+        self.check(documents, (self.HEADER, "first_row"))
+
+    def test_an_unclear_position_is_said_not_guessed(self):
+        # Every row is the same, so a chunk of rows fits in more than one place.
+        text = "\n".join([self.HEADER] + ["x; y; z z z z"] * 20)
+        item = pdf_item([(77, text)])
+        plain = self.chain().invoke(item)
+        item.rows[0]["tables"] = [{"start": 0, "end": len(text), "rows": 21, "columns": 3, "header": self.HEADER,
+                                   "header_source": "first_row"}]
+        documents = self.chain().invoke(item)
+        self.assertEqual([d.id for d in documents], [d.id for d in plain])  # still chunked, nothing rejected
+        self.assertEqual({(d.metadata["table_header"], d.metadata["table_header_source"]) for d in documents},
+                         {(None, "position_unknown")})
+
+    def test_rows_from_before_tables_were_recorded_have_no_header(self):
+        for tables in ("absent", None, []):
+            item = self.item(with_tables=False)
+            if tables != "absent":
+                item.rows[0]["tables"] = tables
+            with self.subTest(tables):
+                self.assertEqual({d.metadata["table_header_source"] for d in self.chain().invoke(item)}, {None})
+
 
 class PieceSizeTest(unittest.TestCase):
     class TrailingSpaceCounter:

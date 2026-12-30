@@ -12,6 +12,9 @@ Grade 10 chapters say 6-8 or 7-7), "subjects" (from the textbook of the chapter 
 182 chapter pages and say "Math" on 10S08), "lang_source"/"lang_raw" (a detected language is marked so),
 "issues" (curation problems to report to the content team) and "validation" (machine checks, separate from the
 human "checked" flag).
+The "derived" block (2026-12-28) holds tidied copies for embedding, filters and display: titles without stray spaces,
+one main subject (a guide linked to one English chapter is still a science guide), a topic path without typos and
+"Other ..." catch-alls, the book, the chapter number and the content source. The stored values stay in "looma".
 How: imported by appai/cli/ingest_pdfs.py; no command of its own.
 Inputs: the activity document, its payload() and the per-page extraction results.
 Outputs: plain dicts, written as JSON lines by the CLI.
@@ -19,6 +22,7 @@ Side effects: none. Nothing here writes to Mongo; curated fields (cl_lo, cl_hi, 
 """
 
 import re
+import unicodedata
 from collections import Counter
 
 from .activity import parse_looma_int
@@ -40,7 +44,19 @@ MIN_PRINTED_SHARE = 0.5
 FOOTER_NUMBER = re.compile(r"(?<!\d)(\d{1,3})(?!\d)")
 # Grade and subject part of a chapter id ("10S" of "10S04", "5SS" of "5SS07.03"); it equals textbooks.prefix.
 CHAPTER_PREFIX = re.compile(r"(\d{1,2}[A-Za-z]+)\d{2}")
+CHAPTER_NUMBERS = re.compile(r"\d{1,2}[A-Za-z]+(\d{2})(?:\.(\d{2}))?")  # "10S04" -> 04; "5SS07.03" -> 07, 03
 TEXT_LAYER_RULES = ("ocr_fragments", "low_devanagari")  # C5/C6 hits recorded in a text-layer page's cleaning
+# key1 names a subject in other words than textbooks.subject does (local looma-db, 2026-12-28: 192 maths chapters say
+# "Mathematics", 407 english and nepali chapters say "Language").
+SUBJECT_NAMES = {"mathematics": {"math"}, "language": {"english", "nepali"}}
+TOPIC_FIELDS = ("key2", "key3", "key4")
+# Misspelled topics stored in looma-db (2026-12-28), corrected only in the derived topic path; key = lower case.
+TOPIC_SPELLING = {"electroagnetism": "Electromagnetism", "meterials": "Materials", "coopeeration": "Cooperation",
+                  "mutal help": "Mutual Help", "prefereences": "Preferences", "infrastru ture": "Infrastructure",
+                  "humanisim": "Humanism"}
+CATCH_ALL = re.compile(r"other(?:\s+(.+))?", re.IGNORECASE)  # "Other Biology" says no more than "Biology"
+SMALL_WORDS = {"and", "of", "or", "the", "in", "to"}         # stay lower case inside a topic name
+TITLE_EDGE = " :;,-"                                         # left over at the end of some titles ("... गरौं :")
 
 
 def parse_grade(value) -> int | None:
@@ -173,13 +189,119 @@ def item_subjects(item: dict, subject_by_prefix: dict[str, str]) -> dict:
     return {"subjects": subjects, "source": "chapter_id" if item.get("ft") == "chapter" else "linked_chapters"}
 
 
+def _subject_names(key1) -> set[str]:
+    """The textbook subjects a stored key1 can mean: {"math"} for "Mathematics", its own lower case otherwise."""
+    name = " ".join(key1.split()).lower() if isinstance(key1, str) else ""
+    return SUBJECT_NAMES.get(name, {name} if name else set())
+
+
+def main_subject(item: dict, subjects: dict) -> tuple[str | None, str]:
+    """The one subject a subject filter should use; item_subjects() keeps every linked chapter's subject.
+
+    A chapter takes its textbook's subject (key1 says "Math" on the science chapter 10S08). Any other item takes its
+    own key1, so one stray link adds no subject; without a usable key1, the linked chapters' subject if there is only
+    one. "Language" can mean two books, so it needs a link to one of them. Nothing is guessed.
+
+    Args:
+        item: the activity document.
+        subjects: item_subjects(item, ...).
+
+    Returns:
+        (subject or None, "chapter_id" | "key1" | "linked_chapters" | "none").
+    """
+    linked = subjects["subjects"]
+    if item.get("ft") == "chapter":
+        return (linked[0], "chapter_id") if linked else (None, "none")
+    named = _subject_names(item.get("key1"))
+    if len(named) == 1:
+        return next(iter(named)), "key1"
+    possible = [subject for subject in linked if not named or subject in named]
+    return (possible[0], "linked_chapters") if len(possible) == 1 else (None, "none")
+
+
+def clean_title(title) -> str | None:
+    """A stored title for display and embedding: single spaces, no separator left at the end; None when empty."""
+    if not isinstance(title, str):
+        return None
+    return " ".join(unicodedata.normalize("NFC", title).split()).rstrip(TITLE_EDGE) or None
+
+
+def _topic(value) -> str | None:
+    """One stored topic key tidied: spaces, catch-all "Other", known typos and letter case; None when it says nothing."""
+    text = " ".join(value.split()) if isinstance(value, str) else ""
+    catch_all = CATCH_ALL.fullmatch(text)
+    if catch_all:
+        text = catch_all.group(1) or ""
+    text = TOPIC_SPELLING.get(text.lower(), text)
+    words = [word[:1].upper() + word[1:] if word.islower() and (index == 0 or word not in SMALL_WORDS) else word
+             for index, word in enumerate(text.split())]
+    return " ".join(words) or None
+
+
+def topic_path(item: dict) -> list[str]:
+    """Topics of an item from key2-key4, broad to narrow, tidied and without repeats.
+
+    key1 is left out: it is the subject, which main_subject() gives.
+    """
+    topics: list[str] = []
+    for topic in (_topic(item.get(field)) for field in TOPIC_FIELDS):
+        if topic and topic.lower() not in (known.lower() for known in topics):
+            topics.append(topic)
+    return topics
+
+
+def chapter_numbers(chapter_id) -> tuple[int | None, int | None]:
+    """(chapter, lesson) numbers of a chapter id: (4, None) for "10S04", (7, 3) for "5SS07.03"."""
+    match = CHAPTER_NUMBERS.fullmatch(chapter_id) if isinstance(chapter_id, str) else None
+    if not match:
+        return None, None
+    return int(match.group(1)), int(match.group(2)) if match.group(2) else None
+
+
+def book_titles(textbooks) -> dict[str, dict]:
+    """Maps textbooks.prefix to the book's tidied titles: {"10S": {"en": "Grade 10 Science", "np": ...}}."""
+    return {book["prefix"]: {"en": clean_title(book.get("dn")), "np": clean_title(book.get("ndn"))}
+            for book in textbooks if isinstance(book.get("prefix"), str) and book["prefix"]}
+
+
+def derived_fields(item: dict, subjects: dict, book_by_prefix: dict[str, dict]) -> dict:
+    """Tidied copies of an item's curated values, for embedding, filters and display.
+
+    The book and chapter number are a chapter's own only: on a PDF they would look like the PDF's own place in a book.
+
+    Args:
+        item: the activity document (read only).
+        subjects: item_subjects(item, ...).
+        book_by_prefix: book_titles() of the textbooks.
+
+    Returns:
+        The "derived" block of a page record; a value nobody stored is None (or an empty list), never guessed.
+    """
+    subject, subject_source = main_subject(item, subjects)
+    chapter_id = item.get("ID") if item.get("ft") == "chapter" else None
+    book = book_by_prefix.get(chapter_prefix(chapter_id), {})
+    chapter_no, lesson_no = chapter_numbers(chapter_id)
+    return {"title_en": clean_title(item.get("dn")), "title_np": clean_title(item.get("ndn")),
+            "main_subject": subject, "main_subject_source": subject_source, "topics": topic_path(item),
+            "book_title_en": book.get("en"), "book_title_np": book.get("np"),
+            "chapter_no": chapter_no, "lesson_no": lesson_no, "content_source": clean_title(item.get("src"))}
+
+
+def _untidy(title) -> bool:
+    """Whether a stored title needs tidying; spaces around it are not counted, because no reader sees them."""
+    return isinstance(title, str) and bool(title.strip()) and \
+        clean_title(title) != unicodedata.normalize("NFC", title).strip()
+
+
 def metadata_issues(item: dict, grade: dict, grades: dict, subjects: dict) -> list[str]:
     """Curation problems of an item, for the content team; the record keeps working around them.
 
     Codes: grade_key_conflict (cl_lo and its BOM twin disagree), grade_missing, curated_grade_excludes_linked_chapter,
     lang_missing (a pdf/worksheet without lang), subject_keys_empty (key1-key4 all empty), subject_missing (no
     textbook subject found), chapter_key1_differs_from_textbook_subject (a chapter only: PDFs use finer keys such
-    as "Physics", which are not errors).
+    as "Physics", which are not errors; "Mathematics" and "Language" are other names of the same subject),
+    title_untidy (dn or ndn has double spaces or a separator at its end), topic_misspelled (a key2-key4 typo listed in
+    TOPIC_SPELLING).
 
     Returns:
         The codes, sorted.
@@ -198,10 +320,14 @@ def metadata_issues(item: dict, grade: dict, grades: dict, subjects: dict) -> li
         issues.add("subject_keys_empty")
     if not subjects["subjects"]:
         issues.add("subject_missing")
-    key1 = item.get("key1")
-    if is_chapter and subjects["subjects"] and isinstance(key1, str) and key1.strip() \
-            and key1.strip().lower() not in subjects["subjects"]:
+    named = _subject_names(item.get("key1"))
+    if is_chapter and subjects["subjects"] and named and not named & set(subjects["subjects"]):
         issues.add("chapter_key1_differs_from_textbook_subject")
+    if _untidy(item.get("dn")) or _untidy(item.get("ndn")):
+        issues.add("title_untidy")
+    if any(isinstance(item.get(field), str) and " ".join(item[field].split()).lower() in TOPIC_SPELLING
+           for field in TOPIC_FIELDS):
+        issues.add("topic_misspelled")
     return sorted(issues)
 
 
@@ -286,7 +412,8 @@ def resolve_printed_page(pdf_page: int, transcript_printed: str | None, offset_v
 def build_page_record(*, run_id: str, item: dict, base: dict, lang: str | None, relative_path: str,
                       file_sha256: str, pdf_page: int, printed_page: tuple[int | None, str], text: str,
                       fallback_reason: str | None, transcript, cleaning: dict, lang_source: str | None = None,
-                      subject_by_prefix: dict[str, str] | None = None) -> dict:
+                      subject_by_prefix: dict[str, str] | None = None,
+                      book_by_prefix: dict[str, dict] | None = None) -> dict:
     """Builds one page record (schema looma.pdf_page/1).
 
     Args:
@@ -302,10 +429,12 @@ def build_page_record(*, run_id: str, item: dict, base: dict, lang: str | None, 
         cleaning: what the cleaning step did to this page.
         lang_source: where lang came from ("edition", "activity", "detected_script", "none"); derived when None.
         subject_by_prefix: subject_map() of the textbooks; None means no subject is known.
+        book_by_prefix: book_titles() of the textbooks; None means no book title is known.
 
     Returns:
-        The record dict; "checked" is True only for an approved transcript. "duplicate_group" and "text_check" are
-        None here; the ingest fills them after all pages of the run are read, then recomputes "validation".
+        The record dict; "checked" is True only for an approved transcript. "sample_check", "duplicate_group" and
+        "text_check" are None here; the ingest fills them after all pages of the run are read, then recomputes
+        "validation".
     """
     review_status = transcript.review_status if transcript else "unchecked"
     grade = item_grade(item)
@@ -326,6 +455,7 @@ def build_page_record(*, run_id: str, item: dict, base: dict, lang: str | None, 
                   "grades_source": grades["sources"], "subjects": subjects["subjects"],
                   "subject_source": subjects["source"], "lang_source": lang_source, "lang_raw": item.get("lang"),
                   "issues": metadata_issues(item, grade, grades, subjects)},
+        "derived": derived_fields(item, subjects, book_by_prefix or {}),
         "text": text,
         "text_method": "transcript" if transcript else "text_layer",
         "fallback_reason": fallback_reason,
@@ -333,6 +463,7 @@ def build_page_record(*, run_id: str, item: dict, base: dict, lang: str | None, 
                         "line": transcript.line_no} if transcript else None),
         "review_status": review_status,
         "checked": review_status == "approved",
+        "sample_check": None,
         "cleaning": cleaning,
         "quality": {"chars": len(text), "words": len(text.split())},
         "duplicate_group": None,

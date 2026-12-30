@@ -133,10 +133,71 @@ class IngestCliTest(unittest.TestCase):
         self.assertEqual(allowed_page["transcript"]["model"], "test-model")
         self.assertEqual(allowed_page["cleaning"]["markers"], {"figure_caption": 1})
 
+    def test_tables_are_recorded_and_a_continued_one_gets_its_header_from_the_page_before(self):
+        header = {"run": "T-tables", "method": {"model": "test-model", "review_status": "approved"},
+                  "inputs": [{"file": "PhET/guide.pdf", "sha256": hashlib.sha256(self.guide_bytes).hexdigest()}]}
+        texts = {1: "Elements\n[Table]\nNo | Name\n9 | Fluorine\n[End table]",
+                 2: "[Table]\n10 | Neon\n11 | Sodium\n[End table]\nEnd."}  # page 3 keeps the text layer
+        rows = [{"file": "PhET/guide.pdf", "page": n, "text": t, "printed_page": None} for n, t in texts.items()]
+        self.run_cli("--ch-id", "10S04", "--linked", "--write", "--transcripts",
+                     write_transcript_run(temp_dir(self), header, rows))
+        records, report = self.read_run()
+        first, second, third = [r for r in records if r["source"]["file"] == "PhET/guide.pdf"]
+        self.assertEqual(first["tables"], [{"start": 9, "end": 29, "rows": 2, "columns": 2, "header": "No; Name",
+                                            "header_source": "first_row"}])
+        self.assertEqual(first["text"][9:29], "No; Name\n9; Fluorine")
+        self.assertEqual((second["tables"][0]["header"], second["tables"][0]["header_source"]),
+                         ("No; Name", "previous_page"))
+        self.assertIsNone(third["tables"])  # a text layer doesn't mark tables, so they are unknown, not absent
+        self.assertEqual(report["counts"]["tables"], {"first_row": 1, "previous_page": 1})
+
     def test_approved_transcript_is_checked(self):
         self.run_cli("--ch-id", "10S04", "--linked", "--write", "--transcripts", self.transcript_run("approved"))
         page = [r for r in self.read_run()[0] if r["source"]["file"] == "PhET/guide.pdf"][1]
         self.assertEqual((page["text_method"], page["review_status"], page["checked"]), ("transcript", "approved", True))
+
+    # First lines of the three answer sheets used on 2026-12-26 (names removed).
+    PASSED_SHEET = "Reviewed 2026-12-26\n24 correct, 0 wrong, 24 of 24 marked\n1. p3: yes\n"
+
+    def sample_check_run(self, sheet: str | None, run: str = "T-unreviewed") -> int:
+        path = os.path.join(temp_dir(self), "answers.txt")
+        if sheet is not None:
+            write_file(os.path.dirname(path), "answers.txt", sheet.encode("utf-8"))
+        return self.run_cli("--ch-id", "10S04", "--linked", "--write", "--allow-unreviewed", "--transcripts",
+                            self.transcript_run("unreviewed"), "--sample-check", f"{run}={path}")
+
+    def test_a_sample_check_is_recorded_on_the_runs_pages_without_marking_them_checked(self):
+        self.sample_check_run(self.PASSED_SHEET)
+        records, report = self.read_run()
+        guide = [r for r in records if r["source"]["file"] == "PhET/guide.pdf"]
+        self.assertEqual(guide[1]["sample_check"], {
+            "run": "T-unreviewed", "pages_checked": 24, "pages_correct": 24, "passed": True, "evidence": "answers.txt",
+            "evidence_sha256": hashlib.sha256(self.PASSED_SHEET.encode()).hexdigest()})
+        self.assertEqual((guide[1]["review_status"], guide[1]["checked"]), ("unreviewed", False))
+        self.assertIsNone(guide[0]["sample_check"])  # a text-layer page is not part of the transcript run
+        self.assertEqual(report["counts"]["sample_check"], {"passed": 1, "none": 5})
+        self.assertEqual(report["sample_checks"][0]["run"], "T-unreviewed")
+
+    def test_a_sample_below_the_pass_mark_is_recorded_as_failed(self):
+        for sheet, passed in (("24 of 24 marked: 22 correct, 2 wrong", True),
+                              ("13 of 13 marked: 12 correct, 1 wrong", True),
+                              ("24 of 24 marked: 21 correct, 3 wrong", False)):
+            with self.subTest(sheet):
+                self.out = temp_dir(self)
+                self.sample_check_run(sheet)
+                checks = [r["sample_check"] for r in self.read_run()[0] if r["sample_check"]]
+                self.assertEqual([c["passed"] for c in checks], [passed])
+
+    def test_an_unusable_sample_check_stops_the_run(self):
+        cases = {"no result line": ("looks good to me", "T-unreviewed"), "missing file": (None, "T-unreviewed"),
+                 "unfinished": ("20 of 24 marked: 20 correct, 0 wrong", "T-unreviewed"),
+                 "nothing checked": ("0 of 0 marked: 0 correct, 0 wrong", "T-unreviewed"),
+                 "run not loaded": (self.PASSED_SHEET, "another-run")}
+        for name, (sheet, run) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.sample_check_run(sheet, run), 2)
+        self.assertEqual(self.run_cli("--ch-id", "10S04", "--sample-check", "no-equals-sign"), 2)
+        self.assertEqual(os.listdir(self.out), [])
 
     def test_same_input_gives_the_same_content_hash(self):
         self.run_cli("--ch-id", "10S04", "--linked", "--write", run_id="one")
@@ -470,6 +531,24 @@ class IngestFixesTest(unittest.TestCase):
         self.assertEqual(issues[str(GUIDE["_id"])]["linked_chapter_grades"], [8, 10])
         self.assertEqual(report["counts"]["item_issues"], {"curated_grade_excludes_linked_chapter": 1,
                                                            "subject_keys_empty": 1})
+
+    def test_derived_fields_reach_the_records_and_the_report(self):
+        book = dict(TEXTBOOK, subject="science", dn="Grade 10  Science", ndn="कक्षा 10 बिज्ञान")
+        guide_item = dict(GUIDE, key1="Mathematics", key2="Electroagnetism", src="PhET")
+        db = FakeDb(activities=[CHAPTER_ITEM, guide_item], chapters=[CHAPTER_ROW], textbooks=[book])
+        _, records, report = self.run_cli("--ch-id", "10S04", "--linked", db=db)
+        chapter = [r for r in records if r["source"]["ft"] == "chapter"][0]["derived"]
+        guide = [r for r in records if r["source"]["ft"] == "pdf"][0]
+        self.assertEqual((chapter["book_title_en"], chapter["book_title_np"], chapter["chapter_no"]),
+                         ("Grade 10 Science", "कक्षा 10 बिज्ञान", 4))
+        self.assertEqual((guide["derived"]["main_subject"], guide["looma"]["subjects"]), ("math", ["science"]))
+        self.assertEqual((guide["derived"]["topics"], guide["looma"]["subject"]["key2"]),
+                         (["Electromagnetism"], "Electroagnetism"))
+        self.assertEqual(report["counts"]["main_subject"], {"science": 3, "math": 3})
+        self.assertEqual(report["counts"]["main_subject_source"], {"chapter_id": 3, "key1": 3})
+        issue = [i for i in report["metadata_issues"] if i["item_id"] == str(GUIDE["_id"])][0]
+        self.assertIn("topic_misspelled", issue["issues"])
+        self.assertEqual((issue["ndn"], issue["main_subject"]), (None, "math"))
 
     def test_a_pdf_without_lang_gets_the_language_of_its_script(self):
         item = dict(PLANTS, lang=None)
