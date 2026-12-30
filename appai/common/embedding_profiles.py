@@ -47,8 +47,13 @@ class Profile:
     cloud_model: str | None = None
     # ONNX: the graph to open; static: the safetensors matrix. Relative to the model folder.
     model_file: str = "model.fp32.onnx"
+    # The passage prefix of a model that has a place for a title, with {title} in it (embedding_inputs.py). None: the
+    # title goes in front of the text. ONNX models only: the other runtimes take one fixed prefix.
+    title_prefix: str | None = None
 
     def __post_init__(self):
+        if self.title_prefix is not None and ("{title}" not in self.title_prefix or self.runtime != ONNX):
+            raise ValueError(f"{self.name}: title_prefix needs {{title}} and an {ONNX} model")
         if self.pooling not in (MEAN, CLS, SENTENCE):
             raise ValueError(f"{self.name}: pooling {self.pooling!r} is not {MEAN}, {CLS} or {SENTENCE}")
 
@@ -135,7 +140,7 @@ PROFILES = {profile.name: profile for profile in (
         files={"onnx/model_quantized.onnx": "d06edd601f851c633a2519304cbeb8dc6170d7ceb61b436625c17fb9b6e74953",
                "onnx/model_quantized.onnx_data": "278a7ff1248c3618e4bd11a607fc54f7bdc7778854230f3956d3f86bd9db4f3b",
                "tokenizer.json": "4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4"},
-        packages=("onnxruntime",), min_score=0.72),
+        packages=("onnxruntime",), min_score=0.72, title_prefix="title: {title} | text: "),
     # Round two, experiment 2026-12-10 §1: int8 models small enough for the Box. e5-small and MiniLM int8 are dynamic
     # int8 quantizations of the fp32 files above, made locally on 2026-12-03 (no Hub file to check them against), so
     # they share that model's tokenizer and revision. <models>/<name> holds hard links to <models>/e5-small/int8/... and

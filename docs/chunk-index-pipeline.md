@@ -5,7 +5,8 @@ extraction steps, embed the chunks, read the results, and tell why a row was rej
 vectors is in [qdrant.md](qdrant.md). Snapshots come in a later change.
 
 Last verified: chunking on 2026-12-28 at 05f99fd5 plus the change that added `table_header`; the
-embedding part on 2026-11-30 on branch `feat/p5-10-chunk-embeddings` (based on 0771c3bd)
+embedding part on 2026-12-28 at 3964ce5d plus the change that added `--text-variant` (small samples; e5-small and mpnet
+last on 2026-11-30)
 
 ## What it does
 
@@ -191,7 +192,7 @@ pages ──► cut with --profile's counter ──► does every chunk fit each
 ```
 
 The 50 tokens are kept for a title, subject and topics header (at most 33 tokens on this content). The embedding step
-still refuses chunks cut for another model, so it needs a change before it can use a shared set.
+accepts the set for a model named in "also_fits", after counting every chunk again with that model's tokenizer.
 
 Sizes tried on 2026-12-28 with 1,479 pages (130 item editions), cut with EmbeddingGemma 2's counter. Horizon's limit is
 512 tokens, so 462 are available:
@@ -256,15 +257,16 @@ hash. Between 15% and 27% of chunks end without a sentence end (headings and tab
 ```text
 data/chunks/<run_id>/  (one kind: PDF, video or resource)
       │ check the model files (pinned SHA-256) ─► differs: stop
-      │ check the chunks ─► changed, incomplete, mixed, old chunker, wrong model: stop
+      │ check the chunks ─► changed, incomplete, mixed, old chunker, not cut or measured for this model: stop
+      │ build the text (--text-variant) ─► over the model's limit: stop
       ▼
-LangChain Embeddings: e5-small (ONNX, full size) or mpnet (baseline)
+LangChain Embeddings: the model of --profile
       │ check the vectors: count, size, finite, length 1 ─► bad: stop
       ▼
 data/vectors/<run_id>/  chunks.jsonl (exact copy) + vectors.npy + manifest.json   (only with --write)
 ```
 
-- Row i of `vectors.npy` belongs to line i of `chunks.jsonl`. Only the text is embedded; the metadata is copied unchanged.
+- Row i of `vectors.npy` belongs to line i of `chunks.jsonl`. The chunks are copied unchanged, whatever text was embedded.
 - Each kind is embedded in its own run. A run that holds more than one stops.
 - The run is written to `<run_id>.partial`, read back, and then renamed. A finished folder is a whole one.
 - Local files only: no MongoDB, no Qdrant, no network, no downloads.
@@ -276,15 +278,51 @@ data/vectors/<run_id>/  chunks.jsonl (exact copy) + vectors.npy + manifest.json 
 python -m appai.cli.embed_chunks --chunks data/chunks/<run> --profile e5-small --model-dir <folder>
 ```
 
-Add `--write` to write the output. `--threads` (4), `--out` (`data/vectors`) and `--run-id` are optional. `CODE_COMMIT`
-is recorded in the manifest. Exit codes: `0` done; `1` the chunks or the vectors failed a check; `2` a setting is wrong.
+Add `--write` to write the output. `--text-variant` (`text`), `--threads` (4), `--out` (`data/vectors`) and `--run-id`
+are optional. `CODE_COMMIT` is recorded in the manifest. Exit codes: `0` done; `1` the chunks or the vectors failed a check; `2` a setting is wrong.
 
 | Profile | Model folder must hold | Needs |
 |---|---|---|
 | `e5-small` | `model.fp32.onnx` (`onnx/model.onnx` of the pinned revision) and `tokenizer.json` | `onnxruntime` |
 | `mpnet` | the Hugging Face snapshot folder | `sentence-transformers` |
 
-The pinned revisions and hashes are in `appai/common/embedding_profiles.py`.
+The pinned revisions and hashes are in `appai/common/embedding_profiles.py`, with the int8 and other candidate models.
+
+## What is embedded
+
+`--text-variant` chooses the text. The words come from the chunk's metadata (`appai/common/embedding_inputs.py`):
+
+```text
+text    Genes carry traits ...                                      the chunk alone (default)
+
+title   Heredity / वंशानुक्रम                                          title, English / Nepali
+        Trait; Ratio                                                column names, only on a split table
+        Genes carry traits ...
+
+full    Heredity / वंशानुक्रम
+        science · Grade 10 · Life Sciences · Genetics               main subject, grade, topics
+        Trait; Ratio
+        Genes carry traits ...
+```
+
+- EmbeddingGemma 2 gets the title in its own slot (`title: ... | text: ...`). Other models get it as the first line.
+- A missing value is left out. So is a grade or subject known only from a PDF's chapter links, because links have been
+  used as relevance labels. Linked chapters are never named.
+- `chunk_id`, `text` and the hash stay the same, so search shows the same passage for every variant.
+- Chunks that already carry a `context` header (`contextualize_chunks.py`) are embedded with it, as `text` only.
+- Which variant finds better results is not measured yet:
+  [experiment](experiments/2026-12-28-embedding-metadata.md).
+
+The manifest records the variant and the chunk set, and both become part of the index name, so two texts or two chunk
+sizes can't end up in one collection:
+
+```text
+chunks-pdf-embeddinggemma-2-int8-daa72c51-corpus6-200-full
+       kind model                revision  chunk set   variant
+```
+
+A run without a chunk set that embeds `text` keeps the shorter name used before. Search still looks only for that
+shorter name, so it can't find the new collections until the indexing step changes it.
 
 ## Why it is built this way
 
@@ -294,7 +332,9 @@ The pinned revisions and hashes are in `appai/common/embedding_profiles.py`.
 
 ## Known limits
 
-- Tested on PDF chunks of 44 English pilot pages. Video was tested with made-up rows only. Nepali was not tested.
+- e5-small and mpnet were tested on PDF chunks of 44 English pilot pages. EmbeddingGemma 2 and Horizon were tested on
+  40 English and Nepali chunks, and on a few whole items. Video was tested with made-up rows only.
+- Video chunks have no `main_subject`, `topics` or `table_header` yet, so `full` gives them only a title and a grade.
 - `onnxruntime` is pinned in `requirements.txt` but no image was rebuilt with it; the tests used a copied package.
 - The ONNX model was not compared with the original PyTorch model.
 - Bit-identical vectors were checked on x86 only.
