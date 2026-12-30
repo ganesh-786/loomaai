@@ -1,4 +1,4 @@
-# Chunking and embedding PDF pages and video captions
+# Chunking and embedding PDF pages, video captions and other resources
 
 For developers who build Looma's search index. After reading this, you can chunk the output of the PDF and video
 extraction steps, embed the chunks, read the results, and tell why a row was rejected. Storing the
@@ -28,7 +28,9 @@ pages.jsonl (PDF pages)   dataset.jsonl (videos)
 ```
 
 - The kind comes from the row itself: schema `looma.pdf_page/1` is a PDF page; a row with `video_id`, `source_file`
-  and `text`, and no schema or `looma.video_caption/1`, is a video. Anything else is rejected.
+  and `text`, and no schema or `looma.video_caption/1`, is a video; a row with `item_id`, `resource_type`,
+  `source_file` and `text`, and no schema, is a resource: a Wikipedia article, lesson, worksheet, quiz or game (see
+  [Other resources](#other-resources)). Anything else is rejected.
 - It reads and writes local files only: no MongoDB, no Qdrant, no network. LangSmith tracing is switched off.
 - It runs on the build plane only; the Looma Box never runs it.
 - Unreviewed text is chunked too. Every chunk carries `review_status` and `checked`.
@@ -53,6 +55,7 @@ docker run --rm --network none -v "$PWD:/repo:ro" -v "$PWD/data/chunks:/out" -v 
 | Option | Default | Meaning |
 |---|---|---|
 | `--input` | required | `pages.jsonl` or `dataset.jsonl`. Repeatable. |
+| `--kind` | every kind | Chunk only `pdf`, `video` or `resource`. Needed for a `dataset.jsonl` that holds videos and resources, because the embed step takes one kind per run. The report counts what was left out. |
 | `--profile` | required | `e5-small` (512 tokens, `passage: ` prefix) or `mpnet` (384 tokens). |
 | `--tokenizer` | required | That model's `tokenizer.json`. |
 | `--target`, `--overlap` | 200, 50 | Sizes in tokens, counted with prefix and special tokens. |
@@ -95,7 +98,33 @@ with langchain-text-splitters 0.3.8 it returned -1 for 25%, 38% and 39% of chunk
 layer, catalog; LangChain's default separators, 200/50, e5-small tokenizer).
 
 `chunk_id` is a UUIDv5 of kind, item, language, chunker and sizes, chunk number and text, so the same input always
-gives the same ids. Changing how text is split means changing `pdf-v2` or `video-v2` in `appai/common/chunking.py`.
+gives the same ids. Changing how text is split means changing `pdf-v2`, `video-v2` or
+`resource-v1` in `appai/common/chunking.py`.
+
+## Other resources
+
+All five types are one kind, `resource`, so they share one embed run and one collection. Each chunk keeps its type in
+`resource_type`. The type decides where the text is cut (`RESOURCE_SEPARATORS` in `appai/common/chunking.py`):
+
+| Type | Cut at | Why |
+|---|---|---|
+| `wiki`, `lesson`, `worksheet` | paragraph, list item or sentence, as for a PDF | running text |
+| `quiz`, `game` | line, as for a video | each line is a question with its answer, and they must stay together |
+
+```bash
+python -m appai.cli.chunk --input <run folder>/dataset.jsonl --kind resource \
+  --profile e5-small --tokenizer <model folder>/tokenizer.json --write
+```
+
+Phase 2 sample on 2026-12-28, EmbeddingGemma 2 tokenizer, 200/50: 244 rows gave 5,000 chunks, none rejected.
+
+| Type | Rows | Chunks |
+|---|---|---|
+| `wiki` | 96 | 4,595 |
+| `lesson` | 47 | 287 |
+| `game` | 64 | 77 |
+| `quiz` | 28 | 32 |
+| `worksheet` | 9 | 9 |
 
 ## Metadata on a PDF chunk
 
@@ -181,13 +210,13 @@ the same hash. Which size finds better results is not measured yet.
 | Reason | Meaning |
 |---|---|
 | `bad_json` | Not valid UTF-8 JSON. |
-| `unknown_schema`, `ambiguous_kind` | Neither kind, or both. |
+| `unknown_schema`, `ambiguous_kind` | No kind matches, or more than one. |
 | `invalid_row` | A needed field is missing or has the wrong type. |
 | `video_not_matched` | `video_id` is null: no Looma video was found. |
-| `empty_text` | A video without text. (An empty PDF page is kept and listed in `empty_pages`.) |
-| `duplicate_page`, `duplicate_video` | The same page or video twice; neither copy is picked. |
+| `empty_text` | A video or resource without text. (An empty PDF page is kept and listed in `empty_pages`.) |
+| `duplicate_page`, `duplicate_video`, `duplicate_resource` | The same page, video or resource twice in one language; neither copy is picked. |
 | `mixed_sources` | One item's pages come from different files or file versions. |
-| `chunking_failed` | The item could not be split safely. |
+| `chunking_failed` | The item could not be split safely, or its resource type has no splitting rule. |
 
 ## Checked results (2026-11-30, offline, dev machine)
 
@@ -225,7 +254,7 @@ hash. Between 15% and 27% of chunks end without a sentence end (headings and tab
 ## What it does
 
 ```text
-data/chunks/<run_id>/  (one kind: PDF or video)
+data/chunks/<run_id>/  (one kind: PDF, video or resource)
       │ check the model files (pinned SHA-256) ─► differs: stop
       │ check the chunks ─► changed, incomplete, mixed, old chunker, wrong model: stop
       ▼
@@ -236,7 +265,7 @@ data/vectors/<run_id>/  chunks.jsonl (exact copy) + vectors.npy + manifest.json 
 ```
 
 - Row i of `vectors.npy` belongs to line i of `chunks.jsonl`. Only the text is embedded; the metadata is copied unchanged.
-- PDF and video are embedded in separate runs. A run that holds both stops.
+- Each kind is embedded in its own run. A run that holds more than one stops.
 - The run is written to `<run_id>.partial`, read back, and then renamed. A finished folder is a whole one.
 - Local files only: no MongoDB, no Qdrant, no network, no downloads.
 - Search must embed its queries with the same `load_embeddings()`. The e5 query and passage prefixes differ.

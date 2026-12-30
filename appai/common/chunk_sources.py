@@ -1,11 +1,12 @@
-"""Load extracted text (PDF pages or video captions) and group it into items ready for chunking.
+"""Load extracted text (PDF pages, video captions, other resources) and group it into items ready for chunking.
 
-What: reads JSON-lines files from the two extraction steps, decides each row's kind (PDF or video), checks it
+What: reads JSON-lines files from the extraction steps, decides each row's kind (PDF, video or resource), checks it
 and groups rows into items. A row that can't be trusted is rejected with a reason; nothing is guessed.
-Why: PDF and video text need different chunking, so the kind must be certain before the pipeline routes it.
+Why: each kind needs its own chunking, so the kind must be certain before the pipeline routes it.
 How: imported by appai/cli/chunk.py; no command of its own.
-Inputs: pages.jsonl from appai/cli/ingest_pdfs.py (schema looma.pdf_page/1), and the video dataset.jsonl (one
-    row per video with video_id, source_file and text; its schema field is optional).
+Inputs: pages.jsonl from appai/cli/ingest_pdfs.py (schema looma.pdf_page/1), and dataset.jsonl from
+    appai/cli/manifest_to_dataset.py: one row per text and language. A video has video_id (its schema field is
+    optional); a Wikipedia article, lesson, worksheet, quiz or game has item_id and resource_type.
 Outputs: SourceItem objects and a list of rejected rows.
 Side effects: reads local files only.
 """
@@ -15,10 +16,12 @@ from dataclasses import dataclass
 
 from .page_metadata import SCHEMA as PDF_SCHEMA
 
-PDF, VIDEO = "pdf", "video"
+PDF, VIDEO, RESOURCE = "pdf", "video", "resource"
+KINDS = (PDF, VIDEO, RESOURCE)
 VIDEO_SCHEMA = "looma.video_caption/1"
 PDF_KEYS = {"source", "looma", "text"}
 VIDEO_KEYS = {"video_id", "source_file", "text"}
+RESOURCE_KEYS = {"item_id", "resource_type", "source_file", "text"}
 
 
 class RowError(Exception):
@@ -27,7 +30,7 @@ class RowError(Exception):
 
 @dataclass(frozen=True)
 class SourceItem:
-    """One PDF item (its pages, in page order) or one video (a single row)."""
+    """One PDF item (its pages, in page order), or one video or resource (a single row)."""
 
     kind: str
     item_id: str
@@ -36,10 +39,10 @@ class SourceItem:
 
 
 def row_kind(row) -> str:
-    """Returns PDF or VIDEO.
+    """Returns PDF, VIDEO or RESOURCE.
 
     Raises:
-        RowError: the row matches neither kind, or both.
+        RowError: the row matches no kind, or more than one.
     """
     if not isinstance(row, dict):
         raise RowError("unknown_schema", type(row).__name__)
@@ -47,11 +50,13 @@ def row_kind(row) -> str:
     is_pdf = schema == PDF_SCHEMA
     # The video extraction has no schema field yet, so its own column names identify it.
     is_video = schema in (None, VIDEO_SCHEMA) and VIDEO_KEYS <= row.keys()
-    if is_pdf and VIDEO_KEYS <= row.keys() or is_video and PDF_KEYS <= row.keys():
+    is_resource = schema is None and RESOURCE_KEYS <= row.keys()
+    if (is_pdf and (VIDEO_KEYS <= row.keys() or RESOURCE_KEYS <= row.keys())
+            or (is_video or is_resource) and PDF_KEYS <= row.keys() or is_video and is_resource):
         raise RowError("ambiguous_kind", str(schema))
-    if not (is_pdf or is_video):
+    if not (is_pdf or is_video or is_resource):
         raise RowError("unknown_schema", str(schema))
-    return PDF if is_pdf else VIDEO
+    return PDF if is_pdf else VIDEO if is_video else RESOURCE
 
 
 def _require(condition: bool, detail: str) -> None:
@@ -80,10 +85,22 @@ def _video_key(row: dict) -> tuple[str, str]:
     return row["video_id"], row.get("lang") or "unknown"
 
 
+def _resource_key(row: dict) -> tuple[str, str]:
+    for column in ("item_id", "resource_type"):
+        _require(isinstance(row[column], str) and bool(row[column]), f"{column} must be a string, not empty")
+    _require(isinstance(row["text"], str), "text must be a string")
+    if not row["text"].strip():
+        raise RowError("empty_text", row["item_id"])
+    return row["item_id"], row.get("lang") or "unknown"
+
+
+ROW_KEYS = {PDF: _pdf_key, VIDEO: _video_key, RESOURCE: _resource_key}  # kind -> (item id, language) of a row
+
+
 def _item_problem(kind: str, rows: list[dict]) -> str | None:
     """Why a whole item can't be used, or None. A duplicate means two runs disagree, so neither is picked."""
-    if kind == VIDEO:
-        return "duplicate_video" if len(rows) > 1 else None
+    if kind != PDF:
+        return f"duplicate_{kind}" if len(rows) > 1 else None
     pages = [row["source"]["pdf_page"] for row in rows]
     if len(set(pages)) < len(pages):
         return "duplicate_page"
@@ -95,7 +112,7 @@ def load_sources(paths: list[str]) -> tuple[list[SourceItem], list[dict]]:
     """Reads JSON-lines files into items.
 
     Args:
-        paths: files from either extraction step, in any mix.
+        paths: files from any extraction step, in any mix.
 
     Returns:
         (items sorted by kind, id and language; rejected entries with file, line, reason and detail).
@@ -113,7 +130,7 @@ def load_sources(paths: list[str]) -> tuple[list[SourceItem], list[dict]]:
                     except ValueError as error:  # bad JSON or bad UTF-8
                         raise RowError("bad_json", str(error)) from error
                     kind = row_kind(row)
-                    key = _pdf_key(row) if kind == PDF else _video_key(row)
+                    key = ROW_KEYS[kind](row)
                 except RowError as error:
                     rejected.append({"file": path, "line": number, "reason": error.args[0], "detail": error.args[1]})
                     continue

@@ -1,6 +1,6 @@
-"""Split extracted text into chunks that fit the embedding model, differently for PDF pages and video captions.
+"""Split extracted text into chunks that fit the embedding model, by rules that depend on the kind of content.
 
-What: a LangChain chain that routes each item to the PDF chunker or the video chunker and returns LangChain
+What: a LangChain chain that routes each item to the PDF, video or resource chunker and returns LangChain
 Documents with Looma metadata, page provenance and a stable id.
 Why: the prototype embeds a whole document as one vector, and the model silently drops everything past its token
 limit. Pages also end mid-sentence (19 of 44 pilot pages), so pages can't be chunked one by one.
@@ -26,12 +26,13 @@ from langchain_core.runnables import Runnable, RunnableBranch, RunnableLambda
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from tokenizers import Tokenizer
 
-from .chunk_sources import PDF, VIDEO, SourceItem
+from .chunk_sources import PDF, RESOURCE, VIDEO, SourceItem
 from .page_metadata import item_grade, normalize_ch_ids
 from .table_headers import POSITION_UNKNOWN, missing_header
 
 SCHEMA = "looma.chunk/1"
-PDF_CHUNKER, VIDEO_CHUNKER = "pdf-v2", "video-v2"   # change when the splitting changes: it is part of every id
+# Change a name when its splitting changes: it is part of every id.
+PDF_CHUNKER, VIDEO_CHUNKER, RESOURCE_CHUNKER = "pdf-v2", "video-v2", "resource-v1"
 ID_NAMESPACE = uuid.UUID("6f1c2f0a-2f6b-5c0e-9a51-0d6b7a1f5c11")
 
 TERMINAL = re.compile(r"""[.!?।:]["'”’)\]]*$""")
@@ -48,6 +49,10 @@ PDF_BREAK = f"{_PARAGRAPH}|{_LIST_ITEM}|{_SENTENCE}"
 # Tried in order. Only a piece over the target reaches the next one: line, then word, then character.
 PDF_SEPARATORS = [PDF_BREAK, r"\n", " ", ""]
 VIDEO_SEPARATORS = [r"\n", " ", ""]   # the caption step writes a sentence or cue per line
+# Running text is cut like a PDF page. A quiz or game has a question with its answer on each line, so it is cut only
+# at line ends: a sentence cut would put "... unit of force is?" and "Newton" in different chunks.
+RESOURCE_SEPARATORS = {"wiki": PDF_SEPARATORS, "lesson": PDF_SEPARATORS, "worksheet": PDF_SEPARATORS,
+                       "quiz": VIDEO_SEPARATORS, "game": VIDEO_SEPARATORS}
 
 
 class ChunkError(Exception):
@@ -300,22 +305,41 @@ def chunk_pdf(item: SourceItem, config: ChunkConfig, counter: TokenCounter) -> l
     return documents
 
 
-def chunk_video(item: SourceItem, config: ChunkConfig, counter: TokenCounter) -> list[Document]:
-    """Chunks one video's captions by caption line. Start and end times stay empty until the input has them."""
-    row = item.rows[0]
-    chunks = [chunk.strip() for chunk in _split(row["text"], VIDEO_SEPARATORS, config, counter) if chunk.strip()]
-    as_activity = {"ft": "video", "cl_lo": row.get("class_lo"), "cl_hi": row.get("class_hi"),
-                   "ch_id": row.get("ch_id")}
-    metadata = {
-        "ft": "video", "title": row.get("title"), "title_np": row.get("title_np"),
+def _dataset_metadata(row: dict) -> dict:
+    """The metadata every row of dataset.jsonl gives its chunks."""
+    as_activity = {"cl_lo": row.get("class_lo"), "cl_hi": row.get("class_hi"), "ch_id": row.get("ch_id")}
+    return {
+        "title": row.get("title"), "title_np": row.get("title_np"),
         "ch_id": normalize_ch_ids(as_activity), **_grade(item_grade(as_activity)),
         "subject": {"key1": row.get("subject"), "key2": row.get("category"), "key3": row.get("topic"),
                     "key4": row.get("subtopic")},
         "file": row.get("source_file"), "fn": row.get("fn"), "fp": row.get("fp"), "src": row.get("src"),
-        "start_s": None, "end_s": None,
         "checked": row.get("review_status") == "approved",
         "review_status": row.get("review_status") or "unreviewed"}
+
+
+def chunk_video(item: SourceItem, config: ChunkConfig, counter: TokenCounter) -> list[Document]:
+    """Chunks one video's captions by caption line. Start and end times stay empty until the input has them."""
+    row = item.rows[0]
+    chunks = [chunk.strip() for chunk in _split(row["text"], VIDEO_SEPARATORS, config, counter) if chunk.strip()]
+    metadata = {"ft": "video", "start_s": None, "end_s": None, **_dataset_metadata(row)}
     return [_document(item, _chunker_name(VIDEO_CHUNKER, config), chunk, number, len(chunks), counter, metadata)
+            for number, chunk in enumerate(chunks, start=1)]
+
+
+def chunk_resource(item: SourceItem, config: ChunkConfig, counter: TokenCounter) -> list[Document]:
+    """Chunks a Wikipedia article, lesson, worksheet, quiz or game by the rule of its type (RESOURCE_SEPARATORS).
+
+    Raises:
+        ChunkError: the type has no rule.
+    """
+    row = item.rows[0]
+    separators = RESOURCE_SEPARATORS.get(row["resource_type"])
+    if separators is None:
+        raise ChunkError(f"no splitting rule for resource type {row['resource_type']!r}")
+    chunks = [chunk.strip() for chunk in _split(row["text"], separators, config, counter) if chunk.strip()]
+    metadata = {"resource_type": row["resource_type"], **_dataset_metadata(row)}
+    return [_document(item, _chunker_name(RESOURCE_CHUNKER, config), chunk, number, len(chunks), counter, metadata)
             for number, chunk in enumerate(chunks, start=1)]
 
 
@@ -333,4 +357,5 @@ def build_chunk_chain(config: ChunkConfig, counter: TokenCounter) -> Runnable[So
     return RunnableBranch(
         (lambda item: item.kind == PDF, RunnableLambda(lambda item: chunk_pdf(item, config, counter))),
         (lambda item: item.kind == VIDEO, RunnableLambda(lambda item: chunk_video(item, config, counter))),
+        (lambda item: item.kind == RESOURCE, RunnableLambda(lambda item: chunk_resource(item, config, counter))),
         RunnableLambda(_unknown))

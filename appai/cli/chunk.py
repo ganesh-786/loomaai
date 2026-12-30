@@ -1,12 +1,13 @@
-"""Chunk extracted PDF pages and video captions for the embedding step.
+"""Chunk extracted PDF pages, video captions and other resources for the embedding step.
 
-What: reads the output of the PDF and video extraction steps, sends each item to its own chunker and writes one
-JSON record per chunk plus a run report.
-Why: both extraction steps feed one index; this is where they meet, with one format for the embedding step.
+What: reads the output of the extraction steps, sends each item to its own chunker and writes one JSON record per
+chunk plus a run report.
+Why: all extraction steps feed one search; this is where they meet, with one format for the embedding step.
 How (build plane only; the Looma Box never runs it):
     python -m appai.cli.chunk --input data/ingest/<run>/pages.jsonl --input <folder>/dataset.jsonl \\
         --profile e5-small --tokenizer <model folder>/tokenizer.json             # dry run
     ... --write                                                                   # writes the output
+    ... --kind resource --write        # one kind of a mixed dataset.jsonl (embed_chunks takes one kind per run)
     ... --chunk-set corpus5-200 --also-fits <profile>=<tokenizer.json>            # one set shared by two models
     A shared set is cut with --profile's token counter; --also-fits checks that every chunk also fits another model
     with HEADER_ROOM tokens to spare, and stops the run otherwise, because that model would silently drop the rest.
@@ -34,7 +35,7 @@ from importlib.metadata import version
 
 from langchain_core.documents import Document
 
-from ..common.chunk_sources import PDF, load_sources
+from ..common.chunk_sources import KINDS, PDF, load_sources
 from ..common.chunking import SCHEMA, ChunkConfig, ChunkError, TokenCounter, build_chunk_chain
 from ..common.embedding_profiles import PROFILES as MODELS
 
@@ -53,8 +54,9 @@ NEEDED = ("main_subject", "grades", "title", "pdf_pages")   # every PDF chunk sh
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     """Parses command-line arguments."""
-    parser = argparse.ArgumentParser(description="Chunk PDF pages and video captions (dry run unless --write).")
+    parser = argparse.ArgumentParser(description="Chunk extracted Looma content (dry run unless --write).")
     parser.add_argument("--input", action="append", required=True, help="pages.jsonl or dataset.jsonl (repeatable)")
+    parser.add_argument("--kind", choices=KINDS, help="chunk only this kind; the embed step takes one kind per run")
     parser.add_argument("--profile", choices=sorted(PROFILES), required=True, help="embedding model")
     parser.add_argument("--tokenizer", required=True, help="that model's tokenizer.json")
     parser.add_argument("--target", type=int, default=ChunkConfig.target, help="chunk size in tokens")
@@ -153,6 +155,8 @@ def run(args: argparse.Namespace) -> int:
         raise ValueError(f"--run-id {run_id!r}: use letters, digits, dot, dash and underscore")
 
     items, rejected = load_sources(args.input)
+    left_out = Counter(item.kind for item in items if args.kind not in (None, item.kind))
+    items = [item for item in items if args.kind in (None, item.kind)]
     documents, item_reports = [], []
     for item in items:
         try:
@@ -178,11 +182,12 @@ def run(args: argparse.Namespace) -> int:
         "versions": {name: version(name) for name in ("langchain-core", "langchain-text-splitters", "tokenizers")},
         "config": {"profile": args.profile, "max_tokens": max_tokens, "prefix": prefix, "target": config.target,
                    "overlap": config.overlap},
+        "kind": args.kind,  # None: every kind of the input
         "tokenizer_sha256": _sha256_file(args.tokenizer),
         "chunk_set": args.chunk_set, "also_fits": fits,
         "inputs": [{"path": path, "sha256": _sha256_file(path)} for path in args.input],
         "counts": {
-            "items": len(item_reports), "chunks": len(documents),
+            "items": len(item_reports), "chunks": len(documents), "left_out_items": dict(left_out),
             "chunks_by_source_type": dict(Counter(d.metadata["source_type"] for d in documents)),
             "review_status": dict(Counter(d.metadata["review_status"] for d in documents)),
             "grade_source": dict(Counter(str(d.metadata["grade_source"]) for d in documents)),
@@ -202,7 +207,8 @@ def run(args: argparse.Namespace) -> int:
         "content_sha256": hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()}
     written = write_run(args.out, run_id, lines, report) if args.write else "dry-run (nothing written)"
     print(f"run_id={run_id} items={len(item_reports)} chunks={report['counts']['chunks_by_source_type']} "
-          f"tokens={report['tokens']} rejected={report['counts']['rejected']} output={written}")
+          f"tokens={report['tokens']} left_out={dict(left_out)} rejected={report['counts']['rejected']} "
+          f"output={written}")
     return 1 if rejected or not documents else 0
 
 
