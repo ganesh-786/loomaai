@@ -32,6 +32,8 @@ import sys
 from collections import Counter
 from importlib.metadata import version
 
+from langchain_core.documents import Document
+
 from ..common.chunk_sources import PDF, load_sources
 from ..common.chunking import SCHEMA, ChunkConfig, ChunkError, TokenCounter, build_chunk_chain
 from ..common.embedding_profiles import PROFILES as MODELS
@@ -44,6 +46,7 @@ DEFAULT_OUT_DIR = os.path.join("data", "chunks")
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}")
 CHUNK_SET = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")   # it becomes part of an index name, so no spaces, dots or capitals
 HEADER_ROOM = 50    # tokens kept free for a title, subject and topics header (at most 33 on corpus v5, 2026-12-28)
+HEADER_TOO_LONG = "too_long"   # table_header_source of a chunk whose table header doesn't fit a model
 SHORT_TOKENS = 30   # chunks under this are listed for review: 11 of 4,270 on corpus v5 (2026-12-28)
 NEEDED = ("main_subject", "grades", "title", "pdf_pages")   # every PDF chunk should have these; gaps are counted
 
@@ -122,6 +125,18 @@ def check_fit(texts: list[str], profile: str, counter: TokenCounter) -> dict:
     return {"largest": max(sizes, default=0), "max_tokens": counter.max_tokens, "header_room": HEADER_ROOM}
 
 
+def drop_long_table_headers(documents: list[Document], counters: list[TokenCounter]) -> None:
+    """Removes a table header that doesn't fit next to its chunk, with HEADER_ROOM to spare, in every model.
+
+    For all models at once, so that they embed the same text. The rows stay searchable without the header.
+    """
+    for document in documents:
+        header = document.metadata.get("table_header")
+        if header and any(counter.full(f"{header}\n{document.page_content}") > counter.max_tokens - HEADER_ROOM
+                          for counter in counters):
+            document.metadata.update(table_header=None, table_header_source=HEADER_TOO_LONG)
+
+
 def run(args: argparse.Namespace) -> int:
     """Runs the chunking step; returns the exit code. Raises ValueError or OSError for a wrong setting."""
     max_tokens, prefix = PROFILES[args.profile]
@@ -149,6 +164,7 @@ def run(args: argparse.Namespace) -> int:
         documents += chunks
         item_reports.append({"item_id": item.item_id, "source_type": item.kind, "lang": item.lang,
                              "rows": len(item.rows), "chunks": len(chunks)})
+    drop_long_table_headers(documents, [counter, *other_counters.values()])
     lines = [json.dumps({**document.metadata, "text": document.page_content}, ensure_ascii=False, sort_keys=True)
              for document in documents]
     fits = {profile: {**check_fit([d.page_content for d in documents], profile, other),
@@ -173,6 +189,8 @@ def run(args: argparse.Namespace) -> int:
             "main_subject": dict(Counter(str(chunk["main_subject"]) for chunk in pdf_chunks)),
             "sample_passed": dict(Counter(str(chunk["sample_passed"]) for chunk in pdf_chunks)),
             "missing_metadata": dict(Counter(field for chunk in pdf_chunks for field in NEEDED if not chunk[field])),
+            "table_header": dict(Counter(chunk["table_header_source"] for chunk in pdf_chunks
+                                         if chunk["table_header_source"])),
             "rejected": dict(Counter(entry["reason"] for entry in rejected))},
         "tokens": {"max": tokens[-1], "median": tokens[len(tokens) // 2], "min": tokens[0]} if tokens else None,
         "short_chunks": [{"chunk_id": d.metadata["chunk_id"], "item_id": d.metadata["item_id"],

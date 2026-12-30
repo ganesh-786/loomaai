@@ -91,6 +91,7 @@ LABELLED_TEXT = re.compile(r"(Figure text|Callouts|Screenshot text)\s*:\s*(.*)",
 UNKNOWN_LABEL = re.compile(r"([A-Z][A-Za-z]*(?: [A-Za-z]+){0,3})\s*:\s*(.*)", re.S)
 DROPPED_TAGS = {"cut off": "cut_off", "blank": "blank", "illegible": "illegible"}
 BLOCK_TAGS = {"table", "end table", "concept map", "end concept map"}
+FIGURE_MARKER = re.compile(r"\[Figure[^\[\]]*\]")   # one without brackets inside it
 PRINTED_LABELS = {"answer"}  # M9: "[Answer: 50]" ends a textbook exercise; without the word the 50 has no meaning
 
 
@@ -384,3 +385,41 @@ def clean_transcript_text(text: str) -> tuple[str, dict]:
     text = CONCEPT_MAP_BLOCK.sub(lambda m: _concept_map(m, counts), text)
     text = _resolve_brackets(text, counts)
     return tidy_whitespace(text), dict(counts)
+
+
+def transcript_tables(text: str) -> list[dict]:
+    """The [Table] blocks of one transcript page, cleaned as clean_transcript_text() cleans them.
+
+    Args:
+        text: the raw transcript page.
+
+    Returns:
+        One dict per table that has text, in page order: "text" (its cleaned rows, as they stand in the cleaned page),
+        "first_cells" (cells of its first row, empty ones at the end dropped), "columns" (cells of its widest row) and
+        "ends_page" (nothing but figure markers follows it).
+    """
+    text = normalize_unicode(text)
+    tables = []
+    for match in TABLE_BLOCK.finditer(text):
+        cleaned = tidy_whitespace(_resolve_brackets(_table_rows(match, Counter()), Counter()))
+        if not cleaned:
+            continue
+        lines = match.group(1).split("\n")
+        # Cells come from the raw row: a printed cell can hold the "; " that joins the cells of a cleaned one.
+        rows = ([_resolve_brackets(cell, Counter()).strip() for cell in line.split("|")] for line in lines)
+        first_cells = next(cells for cells in rows if any(cells))
+        while not first_cells[-1]:
+            first_cells.pop()
+        tables.append({"text": cleaned, "first_cells": first_cells,
+                       "columns": max(line.count("|") + 1 for line in lines),
+                       "ends_page": not _without_figures(text[match.end():]).strip()})
+    return tables
+
+
+def _without_figures(text: str) -> str:
+    """The text without its figure markers, innermost first, because they can hold cut-off labels."""
+    for tag in DROPPED_TAGS:
+        text = text.replace(f"[{tag}]", "")
+    while (shorter := FIGURE_MARKER.sub("", text)) != text:
+        text = shorter
+    return text
