@@ -33,6 +33,8 @@ How (build plane only; the Looma Box never runs it):
       lang, curation issues and per-page validation flags (appai/common/page_metadata.py).
     - Sample checks: --sample-check <transcript run>=<answer sheet> records on that run's pages how many pages of a
       random sample a person found correct. It describes the run, so a page's own "checked" flag doesn't change.
+    - Tables: where each table of a transcript page sits in the text and which row is its header, also when the table
+      goes on from the page before (appai/common/table_headers.py). The text itself doesn't change.
 Inputs: MONGO_URI (default mongodb://localhost:47017, as in the Makefile), MONGO_DB (looma), CONTENT_DIR or
     --content-dir (Looma's content layout), transcript run folders, TRANSCRIPTS_ALLOW_UNREVIEWED=1 or
     --allow-unreviewed, OCR run folders (--ocr), CODE_COMMIT (recorded in the report).
@@ -70,6 +72,7 @@ from ..common.near_duplicates import duplicate_groups
 from ..common.ocr_text import build_lexicon, choose_page_text, load_ocr_runs
 from ..common.page_metadata import (SCHEMA, book_titles, build_page_record, page_validation, printed_page_offset,
                                     resolve_printed_page, subject_map)
+from ..common.table_headers import item_tables
 from ..common.text_cleaning import (clean_text_layer_pages, clean_transcript_text, low_devanagari, ocr_fragments,
                                     script_language)
 from ..common.transcripts import load_transcript_runs
@@ -294,7 +297,7 @@ def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed:
     offset_vote = printed_page_offset(cleaning["removed_lines"], pdf_pages)
     base = activity.payload() if "dn" in item else {"collection": "activities", "source_id": str(item["_id"]),
                                                      "title": None}
-    records, methods = [], Counter()
+    records, methods, raw_texts = [], Counter(), []
     for index, pdf_page in enumerate(pdf_pages):
         choice = transcripts.choose(source.relative_path, file_sha256, pdf_page, allow_unreviewed)
         removed = [r for r in cleaning["removed_lines"] if r["page_index"] == index]
@@ -328,7 +331,12 @@ def ingest_item(item: dict, db, content_dir: str, transcripts, allow_unreviewed:
             file_sha256=file_sha256, pdf_page=pdf_page, printed_page=printed, text=text,
             fallback_reason=choice.fallback_reason, transcript=choice.page, cleaning=page_cleaning,
             lang_source=lang_source, subject_by_prefix=subject_by_prefix, book_by_prefix=book_by_prefix))
+        raw_texts.append(choice.page.text if choice.page else None)
         methods[records[-1]["text_method"]] += 1
+    # Cleaning drops the [Table] marks, so the tables are recorded here, over the whole item: one can go on for pages.
+    tables = item_tables(zip(pdf_pages, (record["text"] for record in records), raw_texts), file_sha256)
+    for record in records:
+        record["tables"] = tables[record["source"]["pdf_page"]]
     report.update(pages=len(records), file=source.relative_path, file_sha256=file_sha256,
                   page_range=[pdf_pages[0], pdf_pages[-1]], methods=dict(methods), printed_page_offset=offset_vote,
                   grade_source=records[0]["looma"]["grade"]["source"], lang_source=lang_source,
@@ -575,6 +583,7 @@ def run(args: argparse.Namespace, db) -> int:
         "subject_source": dict(Counter(r["looma"]["subject_source"] for r in records)),
         "main_subject": dict(Counter(str(r["derived"]["main_subject"]) for r in records)),
         "main_subject_source": dict(Counter(r["derived"]["main_subject_source"] for r in records)),
+        "tables": dict(Counter(table["header_source"] for r in records for table in r["tables"] or [])),
         "duplicate_groups": len({r["duplicate_group"] for r in records if r["duplicate_group"]}),
     }
     # A page whose text layer held only the footer (10S04 p93 is a concept-map image) keeps its record for

@@ -133,6 +133,24 @@ class IngestCliTest(unittest.TestCase):
         self.assertEqual(allowed_page["transcript"]["model"], "test-model")
         self.assertEqual(allowed_page["cleaning"]["markers"], {"figure_caption": 1})
 
+    def test_tables_are_recorded_and_a_continued_one_gets_its_header_from_the_page_before(self):
+        header = {"run": "T-tables", "method": {"model": "test-model", "review_status": "approved"},
+                  "inputs": [{"file": "PhET/guide.pdf", "sha256": hashlib.sha256(self.guide_bytes).hexdigest()}]}
+        texts = {1: "Elements\n[Table]\nNo | Name\n9 | Fluorine\n[End table]",
+                 2: "[Table]\n10 | Neon\n11 | Sodium\n[End table]\nEnd."}  # page 3 keeps the text layer
+        rows = [{"file": "PhET/guide.pdf", "page": n, "text": t, "printed_page": None} for n, t in texts.items()]
+        self.run_cli("--ch-id", "10S04", "--linked", "--write", "--transcripts",
+                     write_transcript_run(temp_dir(self), header, rows))
+        records, report = self.read_run()
+        first, second, third = [r for r in records if r["source"]["file"] == "PhET/guide.pdf"]
+        self.assertEqual(first["tables"], [{"start": 9, "end": 29, "rows": 2, "columns": 2, "header": "No; Name",
+                                            "header_source": "first_row"}])
+        self.assertEqual(first["text"][9:29], "No; Name\n9; Fluorine")
+        self.assertEqual((second["tables"][0]["header"], second["tables"][0]["header_source"]),
+                         ("No; Name", "previous_page"))
+        self.assertIsNone(third["tables"])  # a text layer doesn't mark tables, so they are unknown, not absent
+        self.assertEqual(report["counts"]["tables"], {"first_row": 1, "previous_page": 1})
+
     def test_approved_transcript_is_checked(self):
         self.run_cli("--ch-id", "10S04", "--linked", "--write", "--transcripts", self.transcript_run("approved"))
         page = [r for r in self.read_run()[0] if r["source"]["file"] == "PhET/guide.pdf"][1]
