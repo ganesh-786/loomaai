@@ -13,16 +13,19 @@ prototype's "activities" collection is never used.
 
 import json
 import os
+import re
 from dataclasses import dataclass
 
 import numpy as np
 from qdrant_client import QdrantClient, models
 
 from .chunk_embeddings import MANIFEST_FILE, VECTORS_SCHEMA, EmbeddingError, check_vectors, read_vectors
+from .embedding_inputs import CONTEXT, TEXT, VARIANTS
 from .embedding_profiles import PROFILES, Profile
 
 BATCH = int(os.getenv("QDRANT_BATCH", "100"))             # points per request
 TOLERANCE = float(os.getenv("QDRANT_TOLERANCE", "1e-5"))  # Qdrant scales vectors to length 1 again when it stores them
+CHUNK_SET = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")          # as appai/cli/chunk.py allows; part of a collection name
 
 
 class ChunkIndexError(Exception):
@@ -43,9 +46,16 @@ class IndexRun:
         return [chunk["chunk_id"] for chunk in self.chunks]
 
 
-def collection_name(source_type: str, profile: Profile) -> str:
-    """One collection per kind and exact model, because vectors of different models can't be compared."""
-    return f"chunks-{source_type}-{profile.name}-{profile.revision[:8]}"
+def collection_name(source_type: str, profile: Profile, chunk_set: str | None = None, variant: str = TEXT) -> str:
+    """One collection per kind, exact model, chunk set and embedded text.
+
+    Vectors of different models can't be compared, and the same passage cut or worded in two ways would be found twice.
+    A run without a chunk set that embeds the text alone keeps the name used before 2026-12-28; search looks for it.
+    """
+    name = f"chunks-{source_type}-{profile.name}-{profile.revision[:8]}"
+    if chunk_set:
+        return f"{name}-{chunk_set}-{variant}"
+    return name if variant == TEXT else f"{name}-{variant}"
 
 
 def load_run(run_dir: str) -> IndexRun:
@@ -68,7 +78,13 @@ def load_run(run_dir: str) -> IndexRun:
         kinds = {chunk["source_type"] for chunk in chunks}
         if kinds != {manifest["source_type"]}:
             raise ChunkIndexError(f"chunks hold {sorted(kinds)}, the manifest says {manifest['source_type']!r}")
-        run = IndexRun(chunks, vectors, profile, collection_name(manifest["source_type"], profile))
+        chunk_set = manifest["chunks"].get("chunk_set")
+        variant = manifest.get("embedded_text", {"variant": TEXT})["variant"]  # runs before 2026-12-28 name none
+        if chunk_set is not None and not CHUNK_SET.fullmatch(chunk_set):
+            raise ChunkIndexError(f"{MANIFEST_FILE}: chunk set {chunk_set!r}")
+        if variant not in (*VARIANTS, CONTEXT):
+            raise ChunkIndexError(f"{MANIFEST_FILE}: text variant {variant!r}")
+        run = IndexRun(chunks, vectors, profile, collection_name(manifest["source_type"], profile, chunk_set, variant))
         if len(set(run.ids())) != len(chunks):
             raise ChunkIndexError("a chunk_id occurs twice")
         return run

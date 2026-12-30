@@ -1,9 +1,8 @@
 """Check chunks, embed them through LangChain's Embeddings interface, and check the vectors.
 
-What: read_chunks() validates a chunking run, embedding_text() gives the text to embed for a chunk (its context header,
-if any, then its text), load_embeddings() returns the pinned model as a LangChain Embeddings (an ONNX model, a static
-model2vec model, or a sentence-transformers model), check_vectors() validates its output, read_vectors() reads a finished
-run back.
+What: read_chunks() validates a chunking run, load_embeddings() returns the pinned model as a LangChain Embeddings (an
+ONNX model, a static model2vec model, or a sentence-transformers model), embed_chunks() embeds the chosen text of each
+chunk (embedding_inputs.py), check_vectors() validates the output, read_vectors() reads a finished run back.
 Why: a wrong model, a wrong prefix, blank text or text over the token limit still gives a valid-looking vector, so each
 is checked here and stops the run.
 How: imported by appai/cli/embed_chunks.py. Search must use the same load_embeddings() for its queries.
@@ -27,6 +26,7 @@ from .chunk_sources import PDF, VIDEO
 from .chunking import PDF_CHUNKER, VIDEO_CHUNKER
 from .chunking import SCHEMA as CHUNK_SCHEMA
 from .chunking import TokenCounter
+from .embedding_inputs import TEXT, embedding_text, passage
 from .embedding_profiles import CLS, ONNX, SENTENCE, STATIC, Profile, sha256_file, verify_model
 
 logger = logging.getLogger(__name__)
@@ -62,14 +62,16 @@ def parse_chunks(data: bytes) -> list[dict]:
     return chunks
 
 
-def _check_chunk(chunk: dict, where: str, profile: Profile, counter: TokenCounter) -> None:
+def _check_chunk(chunk: dict, where: str, profile: Profile, counter: TokenCounter, cut_for: str, variant: str) -> int:
+    """Checks one chunk; returns its tokens for this model. `counter` adds no prefix; `cut_for` is the model whose
+    counter cut the chunks."""
     _require(chunk.get("schema") == CHUNK_SCHEMA, where, f"schema {chunk.get('schema')!r}")
     _require(chunk.get("source_type") in (PDF, VIDEO), where, f"source_type {chunk.get('source_type')!r}")
     for key in ("text", "text_sha256", "chunk_id", "chunker", "item_id", "lang"):
         _require(isinstance(chunk.get(key), str), where, f"{key} is missing or not text")
     for key in ("chunk_no", "chunk_count", "n_tokens"):
         _require(type(chunk.get(key)) is int, where, f"{key} is missing or not a whole number")
-    current = [CURRENT_CHUNKER[chunk["source_type"]], profile.name]
+    current = [CURRENT_CHUNKER[chunk["source_type"]], cut_for]
     _require(chunk["chunker"].split(":")[:2] == current, where,
              f"chunker {chunk['chunker']!r} is not the current {':'.join(current)}; chunk the input again")
     try:
@@ -80,34 +82,49 @@ def _check_chunk(chunk: dict, where: str, profile: Profile, counter: TokenCounte
     _require(bool(text.strip()), where, "blank text")
     _require(hashlib.sha256(text.encode("utf-8")).hexdigest() == chunk["text_sha256"], where,
              "text does not match text_sha256")
-    tokens = counter.full(text)
-    _require(tokens == chunk["n_tokens"], where, f"n_tokens is {chunk['n_tokens']}, the tokenizer counts {tokens}")
+    tokens = counter.full(profile.passage_prefix + text)
+    # In a set shared with another model, n_tokens is that model's count.
+    _require(cut_for != profile.name or tokens == chunk["n_tokens"], where,
+             f"n_tokens is {chunk['n_tokens']}, the tokenizer counts {tokens}")
     _require(tokens <= profile.max_tokens, where, f"{tokens} tokens, over the limit {profile.max_tokens}")
     if "context" in chunk:
         context = chunk["context"]
         _require(isinstance(context, str) and bool(context.strip()), where, "blank context")
-        with_context = counter.full(embedding_text(chunk))
+        _require(variant == TEXT, where, f"it already has a context header; the {variant!r} text would add a second one")
+        with_context = counter.full(profile.passage_prefix + embedding_text(chunk))
         _require(with_context <= profile.max_tokens, where,
                  f"{with_context} tokens with its context, over the limit {profile.max_tokens}")
+    elif variant != TEXT:
+        with_header = counter.full("".join(passage(chunk, variant, profile)))
+        _require(with_header <= profile.max_tokens, where,
+                 f"{with_header} tokens with its header, over the limit {profile.max_tokens}")
+    return tokens
 
 
-def embedding_text(chunk: dict) -> str:
-    """The text the model embeds for a chunk: its contextual-retrieval header, if any, then the chunk text.
+def _shared_fit(report: dict, profile: Profile, tokenizer_file: str) -> dict | None:
+    """The report's measurement of a shared set for this model (chunk.py --also-fits), or None if it has none.
 
-    The header comes from appai/cli/contextualize_chunks.py (experiment 2026-12-10, CR-meta). The chunk's own text and
-    its hash never change, so search still shows the same passage.
+    Raises:
+        EmbeddingError: it was measured with another tokenizer or limit, so it says nothing about this model.
     """
-    context = chunk.get("context")
-    return f"{context}\n{chunk['text']}" if context else chunk["text"]
+    fit = (report.get("also_fits") or {}).get(profile.name)
+    if fit is None:
+        return None
+    _require(fit.get("tokenizer_sha256") == sha256_file(tokenizer_file), "report.json",
+             f"also_fits was measured with another tokenizer than {profile.name}'s; chunk the input again")
+    _require(fit.get("max_tokens") == profile.max_tokens, "report.json",
+             f"also_fits was measured for a limit of {fit.get('max_tokens')}, not {profile.max_tokens}")
+    return fit
 
 
-def read_chunks(run_dir: str, profile: Profile, tokenizer_file: str) -> list[dict]:
-    """Reads and checks a chunking run: complete, unchanged, one kind, made for this model.
+def read_chunks(run_dir: str, profile: Profile, tokenizer_file: str, variant: str = TEXT) -> list[dict]:
+    """Reads and checks a chunking run: complete, unchanged, one kind, and cut or measured for this model.
 
     Args:
         run_dir: folder with chunks.jsonl and report.json.
         profile: the model that will embed the chunks.
         tokenizer_file: that model's tokenizer.json.
+        variant: the text that will be embedded (embedding_inputs.py); it must fit the model too.
 
     Returns:
         The chunks, in file order, unchanged.
@@ -128,11 +145,15 @@ def read_chunks(run_dir: str, profile: Profile, tokenizer_file: str) -> list[dic
     _require(hashlib.sha256(data.rstrip(b"\n")).hexdigest() == report.get("content_sha256"), CHUNKS_FILE,
              "does not match content_sha256 in report.json")
 
-    counter = TokenCounter(tokenizer_file, profile.max_tokens, profile.passage_prefix)
-    items = defaultdict(list)
+    fit = _shared_fit(report, profile, tokenizer_file)
+    cut_for = profile.name if fit is None else (report.get("config") or {}).get("profile")
+    counter = TokenCounter(tokenizer_file, profile.max_tokens)
+    items, largest = defaultdict(list), 0
     for number, chunk in enumerate(chunks, start=1):
-        _check_chunk(chunk, f"line {number}", profile, counter)
+        largest = max(largest, _check_chunk(chunk, f"line {number}", profile, counter, cut_for, variant))
         items[chunk["item_id"], chunk["lang"]].append(chunk)
+    _require(fit is None or largest == fit.get("largest"), "report.json",
+             f"the largest chunk has {largest} tokens for {profile.name}, also_fits says {(fit or {}).get('largest')}")
     kinds = sorted({chunk["source_type"] for chunk in chunks})
     _require(len(kinds) == 1, CHUNKS_FILE, f"holds {' and '.join(kinds)}; embed one kind per run")
     chunkers = sorted({chunk["chunker"] for chunk in chunks})
@@ -182,14 +203,19 @@ class OnnxEmbeddings(Embeddings):
         _require(bool(np.isfinite(length)) and length > 0, "embedding", "the model returned a zero or non-finite vector")
         return (pooled / length).astype(np.float32).tolist()
 
+    def embed_passages(self, passages: list[tuple[str, str]]) -> list[list[float]]:
+        """Embeds (prefix, text) pairs, for a model whose prefix holds each passage's title. Raises EmbeddingError for
+        blank text or text over the limit."""
+        vectors = []
+        for number, (prefix, text) in enumerate(passages, start=1):
+            vectors.append(self._embed(prefix, text))
+            if number % LOG_EVERY == 0:
+                logger.info("embedded %d of %d", number, len(passages))
+        return vectors
+
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         """Embeds passages. Raises EmbeddingError for blank text or text over the limit."""
-        vectors = []
-        for number, text in enumerate(texts, start=1):
-            vectors.append(self._embed(self._profile.passage_prefix, text))
-            if number % LOG_EVERY == 0:
-                logger.info("embedded %d of %d", number, len(texts))
-        return vectors
+        return self.embed_passages([(self._profile.passage_prefix, text) for text in texts])
 
     def embed_query(self, text: str) -> list[float]:
         """Embeds a search query. Raises EmbeddingError for blank text or text over the limit."""
@@ -311,6 +337,19 @@ def load_embeddings(profile: Profile, model_dir: str, threads: int = 4) -> Embed
         model_name=model_dir, model_kwargs={"device": "cpu"},
         encode_kwargs={"normalize_embeddings": True, "batch_size": 1, "prompt": profile.passage_prefix},
         query_encode_kwargs={"normalize_embeddings": True, "prompt": profile.query_prefix})
+
+
+def embed_chunks(model: Embeddings, chunks: list[dict], profile: Profile, variant: str = TEXT) -> list[list[float]]:
+    """Embeds the chosen text of each chunk (embedding_inputs.py), in order.
+
+    Raises:
+        EmbeddingError: a text is blank or over the limit.
+        ValueError: the variant is unknown, or a chunk already has a context header.
+    """
+    passages = [passage(chunk, variant, profile) for chunk in chunks]
+    if profile.title_prefix:  # ONNX only (Profile checks it): each passage has its own prefix
+        return model.embed_passages(passages)
+    return model.embed_documents([text for _, text in passages])
 
 
 def check_vectors(vectors: list[list[float]], count: int, profile: Profile) -> np.ndarray:
