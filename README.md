@@ -154,6 +154,10 @@ Finds the stored chunks closest in meaning to a question. See [docs/retrieval.md
 Each result has a link to its video or PDF. See [docs/content-resolver.md](docs/content-resolver.md).
 The app's Search page shows them as cards. See [docs/search-ui.md](docs/search-ui.md).
 
+#### Suggest Resources for Each Chapter
+
+Suggests library resources for every chapter of a textbook, and serves the pages where people review them and classes use them. See [docs/chapter-matching.md](docs/chapter-matching.md).
+
 ## More Developer Notes
 
 When importing a `common` library from `cli`, use a relative import: `from ..common.generate import generate_vectors`

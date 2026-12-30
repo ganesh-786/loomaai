@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<!-- Review page: the textbook on the left; on the right one resource, topic list or question to check. Behaviour: review.js. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Looma: review</title>
+    <link rel="icon" href="static/images/logo-looma-small.png">
+    <link rel="stylesheet" href="static/looma.css">
+    <link rel="stylesheet" href="static/review.css">
+    <script src="static/common.js"></script>
+</head>
+<body>
+<div class="bar">
+    <div class="tabs">
+        <button id="resources" class="tab"></button>
+        <button id="topics" class="tab"></button>
+        <button id="questions" class="tab"></button>
+    </div>
+    <span id="where" class="fill"></span>
+    <label for="chapter">Chapter</label>
+    <select id="chapter"></select>
+    <label><input type="checkbox" id="only-open" checked> Only what I have not done</label>
+    <button id="who" class="text-button" title="Change the reviewer"></button>
+    <a class="text-button link" href="/">Class view</a>
+</div>
+<main id="work" hidden>
+    <section class="side">
+        <div class="bar small">
+            <div class="group">
+                <button id="page-up" title="Previous page (up arrow)" aria-label="Previous page"><i class="icon i-up"></i></button>
+                <span id="page-now" aria-live="polite"></span>
+                <button id="page-down" title="Next page (down arrow)" aria-label="Next page"><i class="icon i-down"></i></button>
+            </div>
+            <button id="page-suggested" class="text-button">Suggested page</button>
+            <div id="editions" class="tabs push">
+                <button id="book-en" class="tab">English</button>
+                <button id="book-np" class="tab">Nepali</button>
+            </div>
+        </div>
+        <div id="book" class="book" tabindex="0"></div>
+    </section>
+    <form id="form" class="side" autocomplete="off">
+        <h1 id="title"></h1>
+
+        <div id="on-resources" class="job">
+            <div id="preview"></div>
+            <fieldset>
+                <legend>1. Does it help to teach this chapter?</legend>
+                <button type="button" class="choice" data-group="verdict" data-value="fits"><kbd>1</kbd> Fits</button>
+                <button type="button" class="choice" data-group="verdict" data-value="partly"><kbd>2</kbd> Partly</button>
+                <button type="button" class="choice" data-group="verdict" data-value="no"><kbd>3</kbd> Does not fit</button>
+            </fieldset>
+            <fieldset id="place">
+                <legend>2. Where does it belong?</legend>
+                <button type="button" class="choice" data-group="place" data-value="page"><kbd>P</kbd> <span id="place-page"></span></button>
+                <button type="button" class="choice" data-group="place" data-value="chapter"><kbd>W</kbd> Whole chapter</button>
+            </fieldset>
+            <fieldset id="grade">
+                <legend id="grade-legend"></legend>
+                <button type="button" class="choice" data-group="grade" data-value="yes"><kbd>Y</kbd> Yes</button>
+                <button type="button" class="choice" data-group="grade" data-value="no"><kbd>N</kbd> No</button>
+                <button type="button" class="choice" data-group="grade" data-value="unsure"><kbd>U</kbd> Not sure</button>
+            </fieldset>
+        </div>
+
+        <div id="on-topics" class="job">
+            <p>Compare every line with the book: the name, and the page where it starts. Press a line to open its page.
+               Mark the lines that are wrong. If a topic is missing, write its name in the note.</p>
+            <table>
+                <thead><tr><th>Wrong</th><th></th><th>English book</th><th>Nepali book</th></tr></thead>
+                <tbody id="lines"></tbody>
+            </table>
+        </div>
+
+        <div id="on-questions" class="job">
+            <p>Choose the right option in both editions; their order can differ. Then check the page that explains it.
+               Press Skip if you can't read one of them.</p>
+            <div id="both"></div>
+        </div>
+
+        <p id="message" role="alert" hidden></p>
+        <label class="note" for="note">Note <input id="note" maxlength="500" placeholder="optional"></label>
+        <div class="actions">
+            <button type="button" id="back" class="text-button">Previous</button>
+            <button type="button" id="skip" class="text-button"><kbd>S</kbd> Skip</button>
+            <button type="button" id="refuse" class="text-button push"></button>
+            <button type="button" id="save" class="text-button main"><kbd id="save-key">Enter</kbd> <span id="save-words"></span></button>
+        </div>
+    </form>
+</main>
+<div id="notice" class="message" hidden></div>
+<form id="sign-in" class="message" hidden>
+    <label for="name">Your name, so that your answers are kept apart from your colleague's.<br>Use 2 to 30 letters or digits, no spaces.</label>
+    <input id="name" maxlength="30" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{1,29}">
+    <button class="text-button main">Start reviewing</button>
+</form>
+<script src="static/review.js"></script>
+</body>
+</html>

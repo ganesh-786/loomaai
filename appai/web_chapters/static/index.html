@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<!-- Class view: read the textbook page, choose a resource, watch it at full size, check with a question from the book.
+     Behaviour: class.js. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Looma: chapter resources</title>
+    <link rel="icon" href="static/images/logo-looma-small.png">
+    <link rel="stylesheet" href="static/looma.css">
+    <link rel="stylesheet" href="static/class.css">
+    <script src="static/common.js"></script>
+</head>
+<body>
+<div id="banner" class="banner" role="status" data-t="preview" hidden></div>
+<div id="screen">
+    <main id="stage">
+
+        <!-- 1. Choose a chapter -->
+        <section id="chapters" hidden>
+            <div class="bar">
+                <h1 id="chapters-title" class="fill"></h1>
+                <button id="continue" class="text-button main" hidden></button>
+            </div>
+            <div id="chapter-list"></div>
+        </section>
+
+        <!-- 2. Read. It stays open under the screens that follow. -->
+        <section id="read" hidden>
+            <div class="bar" id="read-bar">
+                <button id="show-pages" class="text-button" data-tip="show_pages"><i class="icon i-pages"></i><span data-t="pages"></span></button>
+                <div class="group">
+                    <button id="previous" data-tip="previous"><i class="icon i-up"></i></button>
+                    <span id="page-count" aria-live="polite"></span>
+                    <button id="next" data-tip="next"><i class="icon i-down"></i></button>
+                </div>
+                <div class="group">
+                    <button id="zoom-fit"></button>
+                    <button id="zoom-in" data-tip="zoom_in"><i class="icon i-plus"></i></button>
+                </div>
+                <button id="resources" class="resources push" hidden>
+                    <span class="words"><span data-t="resources"></span><small class="where"></small></span><b class="count"></b>
+                </button>
+            </div>
+            <div id="book" class="book" tabindex="0"></div>
+            <div id="pages-panel" hidden></div>
+            <div id="floating">
+                <button id="float-resources" class="resources" hidden><span class="words"><span data-t="resources"></span></span><b class="count"></b></button>
+                <button id="float-exit" class="icon-button" data-tip="exit_full_screen"><i class="icon i-exit-full"></i></button>
+            </div>
+        </section>
+
+        <!-- 3. Choose a resource -->
+        <section id="choose" hidden>
+            <div class="bar">
+                <button id="choose-back" class="text-button"><i class="icon i-back"></i><span class="where-to"></span></button>
+                <h1 id="choose-title" class="fill" data-sizes="2"></h1>
+                <div class="tabs">
+                    <button id="tab-here" class="tab"></button>
+                    <button id="tab-all" class="tab"></button>
+                </div>
+            </div>
+            <div id="choose-row">
+                <div id="kinds"></div>
+                <div id="cards-turn" class="turn">
+                    <button id="cards-previous" class="icon-button" data-tip="previous_list"><i class="icon i-back"></i></button>
+                    <span id="cards-count" aria-live="polite"></span>
+                    <button id="cards-next" class="icon-button" data-tip="next_list"><i class="icon i-forward"></i></button>
+                </div>
+            </div>
+            <div id="cards"></div>
+        </section>
+
+        <!-- 4. Watch -->
+        <section id="watch" hidden>
+            <div class="bar">
+                <button id="watch-back" class="text-button"><i class="icon i-back"></i><span class="where-to"></span></button>
+                <button id="watch-all" class="text-button" data-t="resources"></button>
+                <img id="watch-source" alt="" hidden>
+                <h1 id="watch-title" class="fill" data-sizes="2"></h1>
+                <a id="watch-tab" class="text-button link" target="_blank" rel="noopener noreferrer" data-t="new_tab" hidden></a>
+            </div>
+            <div id="player"></div>
+        </section>
+
+        <!-- Find: the topics and key words of the chapter -->
+        <section id="find" hidden>
+            <div class="bar">
+                <button id="find-back" class="text-button"><i class="icon i-back"></i><span class="where-to"></span></button>
+                <h1 id="find-title" class="fill" data-sizes="2"></h1>
+                <div id="topics-turn" class="turn">
+                    <button id="topics-previous" class="icon-button" data-tip="previous_list"><i class="icon i-back"></i></button>
+                    <span id="topics-count" aria-live="polite"></span>
+                    <button id="topics-next" class="icon-button" data-tip="next_list"><i class="icon i-forward"></i></button>
+                </div>
+            </div>
+            <div id="topics"></div>
+            <div id="words"></div>
+        </section>
+
+        <!-- 5. Check: a question of the book, with hands up -->
+        <section id="check" hidden>
+            <div class="bar">
+                <button id="check-back" class="text-button"><i class="icon i-back"></i><span class="where-to"></span></button>
+                <h1 id="check-title" class="fill" data-sizes="2"></h1>
+                <span class="place"><span id="check-place"></span><small id="check-unchecked" data-t="not_reviewed"></small></span>
+            </div>
+            <div id="question" data-sizes="5">
+                <div id="question-text"></div>
+                <ol id="answers"></ol>
+            </div>
+            <div class="actions">
+                <p id="check-say" role="status"></p>
+                <button id="check-page" class="text-button"><i class="icon i-book"></i><span></span></button>
+                <button id="check-main" class="text-button main"></button>
+            </div>
+        </section>
+
+        <div id="problem" class="message" role="alert" hidden></div>
+    </main>
+
+    <nav class="rail" id="rail">
+        <button id="language"><span class="letters" aria-hidden="true">A अ</span><span data-t="language"></span></button>
+        <button id="home"><i class="icon i-list"></i><span data-t="chapters"></span></button>
+        <button id="help-open"><i class="icon i-help"></i><span data-t="help"></span></button>
+        <button id="full-screen"><i class="icon i-full"></i><span data-t="full_screen"></span></button>
+        <button id="check-open" class="push" hidden><i class="icon i-hand"></i><span data-t="check"></span></button>
+        <button id="find-open" hidden><i class="icon i-find"></i><span data-t="find"></span></button>
+        <button id="back"><i class="icon i-back"></i><span data-t="back"></span></button>
+        <img class="logo" src="static/images/logo-looma-small.png" alt="Looma">
+    </nav>
+</div>
+
+<div id="help" role="dialog" aria-modal="true" hidden>
+    <div class="help-box">
+        <ol>
+            <li><span class="badge"><i class="icon i-book"></i></span><span data-t="help_read"></span></li>
+            <li><span class="badge"><i class="icon i-pages"></i></span><span data-t="help_choose"></span></li>
+            <li><span class="badge"><i class="icon i-play"></i></span><span data-t="help_watch"></span></li>
+            <li><span class="badge"><i class="icon i-hand"></i></span><span data-t="help_check"></span></li>
+            <li><span class="badge"><i class="icon i-find"></i></span><span data-t="help_find"></span></li>
+        </ol>
+        <p data-t="help_keys"></p>
+        <div class="help-foot">
+            <span data-t="colours"></span>
+            <div class="tabs">
+                <button id="calm" class="tab" data-t="calm"></button>
+                <button id="classic" class="tab" data-t="classic"></button>
+            </div>
+            <button id="help-close" class="text-button main push" data-t="close"></button>
+        </div>
+    </div>
+</div>
+<script src="static/class.js"></script>
+</body>
+</html>
