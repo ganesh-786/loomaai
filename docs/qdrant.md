@@ -60,7 +60,7 @@ Add `--write` to store it.
 |---|---|---|
 | `--vectors` | required | Run folder of `appai.cli.embed_chunks`. |
 | `--store` | `qdrant` | The vector database to write to. Qdrant is the only one so far. |
-| `--url` | `QDRANT_URL`, else `http://localhost:46333` | The address of the database. |
+| `--url` | the store's own; for Qdrant `QDRANT_URL`, else `http://localhost:46333` | The address of the database. |
 | `--write` | off | Store the points, then read every one back and compare it. |
 | `--delete-stale` | off | With `--write`: also delete old points of the same items that this run no longer has. |
 
@@ -126,8 +126,9 @@ To add a database:
 
 1. Write its `VectorStore` class in a new file in `appai/common/stores/`. Python refuses a class that misses an
    operation. Scores must be cosine similarity (higher is closer), so convert them if the database returns a distance.
-2. Add one line to `STORES` in `appai/common/stores/__init__.py`. `--store <name>` then works in `index_chunks` and
-   `eval_golden`.
+   `default_url()` is the address used without `--url`.
+2. Add one line to `STORES` in `appai/common/stores/__init__.py`: the name, and the module and class as text. The
+   database's package is then imported only when `--store <name>` picks it, in `index_chunks` and `eval_golden`.
 3. Store the same embedding runs in it with `index_chunks`. Nothing is chunked or embedded again.
 
 The Search page, `search_chunks`, `eval_trust` and `publish_index` always use Qdrant.

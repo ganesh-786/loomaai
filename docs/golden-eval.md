@@ -110,7 +110,7 @@ A new folder per run, `<results folder>/<date>_<time>_<golden set name>/`:
 | `per_question.csv` | one row per question and model: pass / fail and the top result |
 | `results.csv` | every result kept, with score and chapter match |
 | `sweep.csv` | rates at every cutoff from 0.00 to 1.00, per model, kind and language |
-| `run.json` | golden set hash, models, database (`store`: name, address, collections and sizes), code commit; labels hash, reference, regex settings, search times |
+| `run.json` | golden set hash, models, database (`store`: name, address without user name, password or query, collections and sizes), code commit; labels hash, reference, regex settings, search times |
 | `labelled_per_query.jsonl` | with `--labels`: per system and question, the first 10 results with their grades and the metrics (`ndcg@10`, `recall@5/10`, `mrr@10`, `success@1`, `unjudged@10`, `hitrate@5/10`, `precision@5/10`, `f1@5/10`) |
 | `regex_results.csv` | with `--regex-baseline` and no labels: Looma's title-search results per question |
 | `checksums.sha256` | sha256 of every other file; check with `sha256sum -c checksums.sha256` |

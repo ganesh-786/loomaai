@@ -40,6 +40,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
@@ -53,8 +54,8 @@ from ..common.golden_eval import (ALL, OFFTOPIC, TYPES, Hit, Query, best_cutoff,
 from ..common.golden_labels import ANSWERABLE, Labels, load_labels
 from ..common.regex_baseline import search as regex_search
 from ..common.retrieval import RetrievalError, SearchFilters, build_retrievers
-from ..common.stores import DEFAULT_STORE, STORES, VectorStore, open_store
-from .index_chunks import DEFAULT_URL, TIMEOUT
+from ..common.stores import DEFAULT_STORE, STORES, VectorStore, open_store, store_class
+from .index_chunks import TIMEOUT, set_store_url
 
 logger = logging.getLogger(__name__)
 KINDS = (VIDEO, PDF)
@@ -90,8 +91,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--top-k", type=int, default=10, help="results kept per question and kind (default 10)")
     parser.add_argument("--store", choices=sorted(STORES), default=DEFAULT_STORE,
                         help=f"vector database (default: {DEFAULT_STORE})")
-    parser.add_argument("--url", default=os.getenv("QDRANT_URL") or DEFAULT_URL,
-                        help="address of the database (default: QDRANT_URL)")
+    parser.add_argument("--url", default=None,
+                        help="address of the database (default: the store's own; QDRANT_URL for qdrant)")
     parser.add_argument("--cutoff", action="append", default=[], metavar="MODEL[:LANG]=SCORE",
                         help="cutoff to test instead of the model's own, for this run only; repeat it, such as "
                              "--cutoff e5-small=0.84 --cutoff e5-small:ne=0.82 --cutoff mpnet=0.35")
@@ -117,6 +118,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         parser.error("--labels-sha256 needs --labels")
     if args.reference and args.reference not in PROFILES:
         parser.error(f"--reference must be one of {', '.join(sorted(PROFILES))}")
+    set_store_url(parser, args)
     return args
 
 
@@ -684,6 +686,13 @@ def code_commit() -> str:
         return "unknown"
 
 
+def url_without_secrets(url: str) -> str:
+    """Only the scheme, host and port of a database address: the rest can hold a user name, a password or a key."""
+    parts = urlsplit(url if "://" in url else f"//{url}")
+    host = parts.netloc.rpartition("@")[2]
+    return f"{parts.scheme}://{host}" if parts.scheme else host
+
+
 def scorable_profiles(store: VectorStore, models_dir: str, kinds: tuple[str, ...] = KINDS) -> list[Profile]:
     """The models this evaluation can score, in PROFILES order: all pinned files in <models_dir>/<name> and a
     stored collection for at least one of the kinds.
@@ -759,7 +768,7 @@ def run(args: argparse.Namespace) -> int:
                 "models": {model: {"repo": PROFILES[model].repo, "revision": PROFILES[model].revision,
                                    "profile_cutoff": PROFILES[model].min_score,
                                    "cutoff_by_lang": {lang: cutoffs.of(model, lang) for lang in langs}} for model in models},
-                "store": {"name": args.store, "url": args.url, "collections": collections},
+                "store": {"name": args.store, "url": url_without_secrets(args.url), "collections": collections},
                 "cutoff_args": args.cutoff,
                 "labels": {"file": os.path.abspath(labels.path), "sha256": labels.sha256,
                            "frozen_sha256_given": bool(args.labels_sha256)} if labels else None,
@@ -803,7 +812,7 @@ def main(argv: list[str] | None = None) -> int:
     """Command-line entry point."""
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     args = parse_args(argv)
-    store_errors = STORES[args.store].errors
+    store_errors = store_class(args.store).errors
     try:
         return run(args)
     except RetrievalError as error:

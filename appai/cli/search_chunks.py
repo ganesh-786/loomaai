@@ -27,7 +27,8 @@ from ..common.chunk_sources import PDF, VIDEO
 from ..common.content_resolver import DEFAULT_CONTENT_URL, ContentPathError, check_base_url, resolve_url
 from ..common.embedding_profiles import PROFILES
 from ..common.retrieval import RetrievalConfig, RetrievalError, SearchFilters, build_retriever
-from .index_chunks import DEFAULT_URL, TIMEOUT
+from ..common.stores.qdrant_store import QdrantStore
+from .index_chunks import TIMEOUT
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +46,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                         help="most chunks of each")
     parser.add_argument("--lang", help="only this language, such as en")
     parser.add_argument("--ch-id", help="only this chapter, such as 10S04")
-    parser.add_argument("--url", default=os.getenv("QDRANT_URL") or DEFAULT_URL, help="Qdrant (default: QDRANT_URL)")
+    parser.add_argument("--url", default=QdrantStore.default_url(), help="Qdrant (default: QDRANT_URL)")
     parser.add_argument("--content-url", default=os.getenv("CONTENT_BASE_URL") or DEFAULT_CONTENT_URL,
                         help="where Looma's content folder is served (default: CONTENT_BASE_URL, then looma.website)")
     return parser.parse_args(argv)

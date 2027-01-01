@@ -4,6 +4,7 @@ How: open it with open_store("qdrant", url) or wrap an existing client with as_s
 Side effects: create, write and delete change the Qdrant server.
 """
 
+import os
 from collections.abc import Iterator
 from typing import Any
 
@@ -13,6 +14,7 @@ from qdrant_client.http.exceptions import ApiException
 
 from .base import Hit, StoredChunk, VectorStore
 
+DEFAULT_URL = "http://localhost:46333"  # the port docker-compose.yml publishes
 SCROLL_LIMIT = 1000  # points per request when listing
 
 
@@ -31,6 +33,11 @@ class QdrantStore(VectorStore):
     def __init__(self, client: QdrantClient):
         """Args: a client of the server to use."""
         self._client = client
+
+    @classmethod
+    def default_url(cls) -> str:
+        """See VectorStore."""
+        return os.getenv("QDRANT_URL") or DEFAULT_URL
 
     @classmethod
     def open(cls, url: str, timeout: int) -> "QdrantStore":
@@ -62,7 +69,7 @@ class QdrantStore(VectorStore):
         """See VectorStore."""
         self._client.upsert(collection, wait=True, points=[
             models.PointStruct(id=chunk["chunk_id"], vector=vector.tolist(), payload=chunk)
-            for chunk, vector in zip(chunks, vectors)])
+            for chunk, vector in zip(chunks, vectors, strict=True)])
 
     def read(self, collection: str, ids: list[str]) -> dict[str, StoredChunk]:
         """See VectorStore."""

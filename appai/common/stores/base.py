@@ -46,6 +46,11 @@ class VectorStore(ABC):
 
     @classmethod
     @abstractmethod
+    def default_url(cls) -> str:
+        """The address to use when a command gets no --url."""
+
+    @classmethod
+    @abstractmethod
     def open(cls, url: str, timeout: int) -> "VectorStore":
         """Connects to the database at url; timeout is in seconds."""
 
@@ -68,7 +73,11 @@ class VectorStore(ABC):
     @abstractmethod
     def write(self, collection: str, chunks: list[dict], vectors: np.ndarray) -> None:
         """Stores the chunks; row i of vectors belongs to chunks[i]. A stored chunk with the same id is replaced
-        completely. Returns when the chunks can be read."""
+        completely. Returns when the chunks can be read.
+
+        Raises:
+            ValueError: chunks and vectors differ in length.
+        """
 
     @abstractmethod
     def read(self, collection: str, ids: list[str]) -> dict[str, StoredChunk]:
