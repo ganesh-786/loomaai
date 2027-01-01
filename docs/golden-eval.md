@@ -42,8 +42,9 @@ env/bin/python -m appai.cli.eval_golden <golden.csv> --models-dir <models folder
 
 Options: `--models mpnet e5-small` (default: every model with its files in `--models-dir` and a collection in Qdrant;
 unlike search, a model needs no cutoff to be scored), `--kinds pdf` (kinds searched, default `video pdf`; use it to
-compare models when some have only PDF collections), `--top-k 10` (results kept per question and kind), `--url`
-(Qdrant, default `QDRANT_URL` or `http://localhost:46333`), `--cutoff` (below). Keep results outside the repo.
+compare models when some have only PDF collections), `--top-k 10` (results kept per question and kind), `--store`
+(vector database, default and only choice `qdrant`), `--url` (its address, default `QDRANT_URL` or
+`http://localhost:46333`), `--cutoff` (below). Keep results outside the repo.
 
 Each question is searched once with no cutoff, so every cutoff can be scored from the saved scores.
 
@@ -109,7 +110,7 @@ A new folder per run, `<results folder>/<date>_<time>_<golden set name>/`:
 | `per_question.csv` | one row per question and model: pass / fail and the top result |
 | `results.csv` | every result kept, with score and chapter match |
 | `sweep.csv` | rates at every cutoff from 0.00 to 1.00, per model, kind and language |
-| `run.json` | golden set hash, models, Qdrant collections and sizes, code commit; labels hash, reference, regex settings, search times |
+| `run.json` | golden set hash, models, database (`store`: name, address without user name, password or query, collections and sizes), code commit; labels hash, reference, regex settings, search times |
 | `labelled_per_query.jsonl` | with `--labels`: per system and question, the first 10 results with their grades and the metrics (`ndcg@10`, `recall@5/10`, `mrr@10`, `success@1`, `unjudged@10`, `hitrate@5/10`, `precision@5/10`, `f1@5/10`) |
 | `regex_results.csv` | with `--regex-baseline` and no labels: Looma's title-search results per question |
 | `checksums.sha256` | sha256 of every other file; check with `sha256sum -c checksums.sha256` |

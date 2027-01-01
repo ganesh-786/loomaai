@@ -1,13 +1,13 @@
-"""Store an embedding run in Qdrant: one point per chunk.
+"""Store an embedding run in a vector database: one point per chunk.
 
 What: load_run() checks a finished embedding run, the other functions create its collection, compare it with what is
 stored, write the points and read them back.
 Why: a vector stored under the wrong chunk, model or size raises no error; it only makes search worse. So each is
 checked before and after writing.
 How: imported by appai/cli/index_chunks.py. Search must take the collection name from collection_name().
-Inputs: an embedding run folder (appai/cli/embed_chunks.py) and a QdrantClient.
+Inputs: an embedding run folder (appai/cli/embed_chunks.py) and a VectorStore (appai/common/stores).
 Outputs: points with id = chunk_id, vector = the chunk's row of vectors.npy, payload = the chunk, unchanged.
-Side effects: ensure_collection, upsert and delete_points change Qdrant, in the run's own collection only. The
+Side effects: ensure_collection, upsert and delete_points change the database, in the run's own collection only. The
 prototype's "activities" collection is never used.
 """
 
@@ -16,13 +16,13 @@ import os
 from dataclasses import dataclass
 
 import numpy as np
-from qdrant_client import QdrantClient, models
 
 from .chunk_embeddings import MANIFEST_FILE, VECTORS_SCHEMA, EmbeddingError, check_vectors, read_vectors
 from .embedding_profiles import PROFILES, Profile
+from .stores import VectorStore
 
 BATCH = int(os.getenv("QDRANT_BATCH", "100"))             # points per request
-TOLERANCE = float(os.getenv("QDRANT_TOLERANCE", "1e-5"))  # Qdrant scales vectors to length 1 again when it stores them
+TOLERANCE = float(os.getenv("QDRANT_TOLERANCE", "1e-5"))  # a database may scale vectors to length 1 again
 
 
 class ChunkIndexError(Exception):
@@ -76,25 +76,23 @@ def load_run(run_dir: str) -> IndexRun:
         raise ChunkIndexError(f"{run_dir}: {type(error).__name__}: {error}") from error
 
 
-def check_collection(client: QdrantClient, run: IndexRun) -> bool:
+def check_collection(store: VectorStore, run: IndexRun) -> bool:
     """Returns whether the collection exists. Raises ChunkIndexError when its vectors have another size or distance."""
-    if not client.collection_exists(run.collection):
+    if not store.exists(run.collection):
         return False
-    found = client.get_collection(run.collection).config.params.vectors
-    if (not isinstance(found, models.VectorParams) or found.size != run.profile.dims
-            or found.distance != models.Distance.COSINE):
-        raise ChunkIndexError(f"collection {run.collection} has other vector settings: {found}")
+    problem = store.settings_problem(run.collection, run.profile.dims)
+    if problem:
+        raise ChunkIndexError(f"collection {run.collection} has other vector settings: {problem}")
     return True
 
 
-def ensure_collection(client: QdrantClient, run: IndexRun) -> None:
+def ensure_collection(store: VectorStore, run: IndexRun) -> None:
     """Creates the collection when it is missing. An existing one is never deleted."""
-    if not check_collection(client, run):
-        client.create_collection(run.collection, vectors_config=models.VectorParams(
-            size=run.profile.dims, distance=models.Distance.COSINE))
+    if not check_collection(store, run):
+        store.create(run.collection, run.profile.dims)
 
 
-def stored_ids(client: QdrantClient, run: IndexRun) -> tuple[set[str], set[str]]:
+def stored_ids(store: VectorStore, run: IndexRun) -> tuple[set[str], set[str]]:
     """Compares the collection with the run.
 
     Returns:
@@ -102,47 +100,38 @@ def stored_ids(client: QdrantClient, run: IndexRun) -> tuple[set[str], set[str]]
     """
     ids = set(run.ids())
     items = {(chunk["item_id"], chunk["lang"]) for chunk in run.chunks}
-    same_items = models.Filter(must=[models.FieldCondition(
-        key="item_id", match=models.MatchAny(any=sorted({item for item, _ in items})))])
-    stored, stale, offset = set(), set(), None
-    while True:
-        points, offset = client.scroll(run.collection, scroll_filter=same_items, limit=1000, offset=offset,
-                                       with_payload=["item_id", "lang"], with_vectors=False)
-        for point in points:
-            if point.id in ids:
-                stored.add(point.id)
-            elif (point.payload["item_id"], point.payload["lang"]) in items:
-                stale.add(point.id)
-        if offset is None:
-            return stored, stale
+    stored, stale = set(), set()
+    for chunk_id, item_id, lang in store.chunks_of_items(run.collection, sorted({item for item, _ in items})):
+        if chunk_id in ids:
+            stored.add(chunk_id)
+        elif (item_id, lang) in items:
+            stale.add(chunk_id)
+    return stored, stale
 
 
-def upsert(client: QdrantClient, run: IndexRun) -> None:
+def upsert(store: VectorStore, run: IndexRun) -> None:
     """Writes every chunk. The id is the chunk_id, so running it again replaces points instead of adding copies."""
     for start in range(0, len(run.chunks), BATCH):
         part = slice(start, start + BATCH)
-        client.upsert(run.collection, wait=True, points=[
-            models.PointStruct(id=chunk["chunk_id"], vector=vector.tolist(), payload=chunk)
-            for chunk, vector in zip(run.chunks[part], run.vectors[part])])
+        store.write(run.collection, run.chunks[part], run.vectors[part])
 
 
-def delete_points(client: QdrantClient, run: IndexRun, ids: set[str]) -> None:
+def delete_points(store: VectorStore, run: IndexRun, ids: set[str]) -> None:
     """Deletes the given points."""
     if ids:
-        client.delete(run.collection, wait=True, points_selector=models.PointIdsList(points=sorted(ids)))
+        store.delete(run.collection, sorted(ids))
 
 
-def verify(client: QdrantClient, run: IndexRun) -> None:
+def verify(store: VectorStore, run: IndexRun) -> None:
     """Reads every point back. Raises ChunkIndexError when one is missing or differs from the run."""
     for start in range(0, len(run.chunks), BATCH):
         part = slice(start, start + BATCH)
-        found = {point.id: point for point in client.retrieve(
-            run.collection, ids=run.ids()[part], with_payload=True, with_vectors=True)}
+        found = store.read(run.collection, run.ids()[part])
         for chunk, vector in zip(run.chunks[part], run.vectors[part]):
-            point = found.get(chunk["chunk_id"])
-            if point is None:
+            stored = found.get(chunk["chunk_id"])
+            if stored is None:
                 raise ChunkIndexError(f"{chunk['chunk_id']} was not stored")
-            if point.payload != chunk:
+            if stored.chunk != chunk:
                 raise ChunkIndexError(f"{chunk['chunk_id']}: the stored payload differs")
-            if not np.allclose(np.array(point.vector), vector, rtol=0, atol=TOLERANCE):
+            if not np.allclose(stored.vector, vector, rtol=0, atol=TOLERANCE):
                 raise ChunkIndexError(f"{chunk['chunk_id']}: the stored vector differs")
