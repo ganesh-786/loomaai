@@ -59,8 +59,8 @@ Add `--write` to store it.
 | Option | Default | Meaning |
 |---|---|---|
 | `--vectors` | required | Run folder of `appai.cli.embed_chunks`. |
-| `--store` | `qdrant` | The vector database to write to. Qdrant is the only one so far. |
-| `--url` | the store's own; for Qdrant `QDRANT_URL`, else `http://localhost:46333` | The address of the database. |
+| `--store` | `qdrant` | The vector database to write to: `qdrant`, or one under test ([vector-stores.md](vector-stores.md)). |
+| `--url` | the store's own; for Qdrant `QDRANT_URL`, else `http://localhost:46333` | The address of the database. For the ones under test, a folder: `.data/vector-stores/<store>`. |
 | `--write` | off | Store the points, then read every one back and compare it. |
 | `--delete-stale` | off | With `--write`: also delete old points of the same items that this run no longer has. |
 
@@ -121,6 +121,8 @@ Indexing, search and the golden evaluation don't call Qdrant directly. They call
 ```text
 index_chunks, search, eval_golden ─► VectorStore ─► QdrantStore ─► Qdrant
 ```
+
+Zvec, LanceDB and SQLite are being compared with Qdrant this way: [vector-stores.md](vector-stores.md).
 
 To add a database:
 

@@ -5,6 +5,8 @@ Qdrant client too.
 Why: a command switches database with --store, and the code behind it stays the same. A database's package is imported
 only when that database is picked, so the Search page and the demos don't need the packages of the others.
 How: to add a database, write its VectorStore class (base.py) in a new file here and add one line to STORES.
+Zvec, LanceDB and SQLite are here to be compared with Qdrant (docs/vector-stores.md). Their packages are only needed
+when one of them is opened.
 """
 
 from importlib import import_module
@@ -14,7 +16,12 @@ from qdrant_client import QdrantClient
 from .base import Hit, StoredChunk, VectorStore
 from .qdrant_store import QdrantStore
 
-STORES = {"qdrant": (".qdrant_store", "QdrantStore")}  # name: (module in this folder, class)
+STORES = {  # name: (module in this folder, class)
+    "qdrant": (".qdrant_store", "QdrantStore"),
+    "zvec": (".zvec_store", "ZvecStore"),
+    "lancedb": (".lancedb_store", "LanceDbStore"),
+    "sqlite-vec": (".sqlite_store", "SqliteVecStore"),
+}
 DEFAULT_STORE = "qdrant"
 
 __all__ = ["DEFAULT_STORE", "Hit", "STORES", "StoredChunk", "VectorStore", "as_store", "open_store", "store_class"]
@@ -24,14 +31,19 @@ def store_class(name: str) -> type[VectorStore]:
     """The class of the database called name in STORES.
 
     Raises:
-        ImportError: the database's package is not installed.
+        ImportError: the database's package is not installed. The databases under test raise it later, as a ValueError
+            of open_store().
     """
     module, class_name = STORES[name]
     return getattr(import_module(module, __name__), class_name)
 
 
 def open_store(name: str, url: str, timeout: int) -> VectorStore:
-    """Connects to the database called name in STORES, at url; timeout is in seconds."""
+    """Opens the database called name in STORES, at url (an address or a folder); timeout is in seconds.
+
+    Raises:
+        ValueError: its package is not installed, or url is not what it needs.
+    """
     return store_class(name).open(url, timeout)
 
 

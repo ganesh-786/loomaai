@@ -43,8 +43,8 @@ env/bin/python -m appai.cli.eval_golden <golden.csv> --models-dir <models folder
 Options: `--models mpnet e5-small` (default: every model with its files in `--models-dir` and a collection in Qdrant;
 unlike search, a model needs no cutoff to be scored), `--kinds pdf` (kinds searched, default `video pdf`; use it to
 compare models when some have only PDF collections), `--top-k 10` (results kept per question and kind), `--store`
-(vector database, default and only choice `qdrant`), `--url` (its address, default `QDRANT_URL` or
-`http://localhost:46333`), `--cutoff` (below). Keep results outside the repo.
+(vector database, default `qdrant`; others in [vector-stores.md](vector-stores.md)), `--url` (its address, default
+`QDRANT_URL` or `http://localhost:46333`; a folder for the others), `--cutoff` (below). Keep results outside the repo.
 
 Each question is searched once with no cutoff, so every cutoff can be scored from the saved scores.
 
