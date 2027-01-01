@@ -1,0 +1,5 @@
+# Vector databases under test (docs/vector-stores.md). Only the comparison needs them, not the Looma app:
+#   env/bin/pip install -r requirements-vector-stores.txt
+lancedb==0.42.1
+sqlite-vec==0.1.9
+zvec==0.9.0

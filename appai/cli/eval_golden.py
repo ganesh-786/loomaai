@@ -55,6 +55,7 @@ from ..common.golden_labels import ANSWERABLE, Labels, load_labels
 from ..common.regex_baseline import search as regex_search
 from ..common.retrieval import RetrievalError, SearchFilters, build_retrievers
 from ..common.stores import DEFAULT_STORE, STORES, VectorStore, open_store, store_class
+from ..common.stores.folder import STORES_DIR
 from .index_chunks import TIMEOUT, set_store_url
 
 logger = logging.getLogger(__name__)
@@ -92,7 +93,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--store", choices=sorted(STORES), default=DEFAULT_STORE,
                         help=f"vector database (default: {DEFAULT_STORE})")
     parser.add_argument("--url", default=None,
-                        help="address of the database (default: the store's own; QDRANT_URL for qdrant)")
+                        help="address of the database, or its folder (default: the store's own: QDRANT_URL for "
+                             f"qdrant, {STORES_DIR}/<store> for the others)")
     parser.add_argument("--cutoff", action="append", default=[], metavar="MODEL[:LANG]=SCORE",
                         help="cutoff to test instead of the model's own, for this run only; repeat it, such as "
                              "--cutoff e5-small=0.84 --cutoff e5-small:ne=0.82 --cutoff mpnet=0.35")
@@ -687,7 +689,10 @@ def code_commit() -> str:
 
 
 def url_without_secrets(url: str) -> str:
-    """Only the scheme, host and port of a database address: the rest can hold a user name, a password or a key."""
+    """Only the scheme, host and port of a database address: the rest can hold a user name, a password or a key.
+    The folder of a database without a server is kept as it is."""
+    if os.path.isdir(url):
+        return url
     parts = urlsplit(url if "://" in url else f"//{url}")
     host = parts.netloc.rpartition("@")[2]
     return f"{parts.scheme}://{host}" if parts.scheme else host

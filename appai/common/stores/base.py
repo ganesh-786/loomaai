@@ -91,6 +91,10 @@ class VectorStore(ABC):
     def delete(self, collection: str, ids: list[str]) -> None:
         """Deletes the chunks with these ids. Returns when they are gone."""
 
+    def tidy(self, collection: str) -> None:
+        """Called once after a run is written, for a database that must merge the small pieces it wrote. Search gives
+        the same results before and after. Most databases do this on their own, so the default does nothing."""
+
     @abstractmethod
     def count(self, collection: str, filters: dict[str, Any] | None = None) -> int:
         """The exact number of stored chunks that match the filters (all chunks without filters)."""

@@ -6,14 +6,20 @@ Why: databases can only be compared when each one does exactly the same job. A s
 ignored a filter, would raise no error and only look like a worse database.
 How: python -m unittest tests.common.test_stores
      To cover a new store, add a function that makes an empty one to EMPTY_STORES.
-Inputs: a few 2-dimension vectors written here; qdrant-client's in-memory mode.
-Side effects: none. No server, network or model files.
+     The packages of the databases under test are optional (requirements-vector-stores.txt): a store whose package is
+     missing is skipped.
+Inputs: a few 2-dimension vectors written here; qdrant-client's in-memory mode; the others in a temporary folder.
+Side effects: none after the run. No server, network or model files.
 """
 
 import contextlib
 import functools
+import importlib.util
 import io
 import os
+import subprocess
+import sys
+import tempfile
 import unittest
 import uuid
 from unittest import mock
@@ -22,7 +28,7 @@ import numpy as np
 from qdrant_client import QdrantClient, models
 
 from appai.cli import eval_golden, index_chunks
-from appai.common.stores import DEFAULT_STORE, STORES, VectorStore, as_store, store_class
+from appai.common.stores import DEFAULT_STORE, STORES, VectorStore, as_store, open_store, store_class
 from appai.common.stores.qdrant_store import QdrantStore
 
 NAME = "chunks-test"
@@ -34,7 +40,23 @@ def empty_qdrant(test: unittest.TestCase) -> VectorStore:
     return QdrantStore(client)
 
 
-EMPTY_STORES = {"qdrant": empty_qdrant}
+PACKAGES = {"zvec": "zvec", "lancedb": "lancedb", "sqlite-vec": "sqlite_vec"}  # stores that keep files in a folder
+
+
+def empty_folder_store(name: str):
+    """Makes empty stores of this name, each in its own temporary folder."""
+    def make(test: unittest.TestCase) -> VectorStore:
+        if importlib.util.find_spec(PACKAGES[name]) is None:
+            test.skipTest(f"{PACKAGES[name]} is not installed")
+        folder = tempfile.TemporaryDirectory()
+        test.addCleanup(folder.cleanup)
+        store = open_store(name, os.path.join(folder.name, "new"), 1)
+        test.addCleanup(store.close)
+        return store
+    return make
+
+
+EMPTY_STORES = {"qdrant": empty_qdrant, **{name: empty_folder_store(name) for name in PACKAGES}}
 
 
 def chunk(item: str, number: int, lang: str = "en", **extra) -> dict:
@@ -57,6 +79,16 @@ def every_store(check):
         for name, make in EMPTY_STORES.items():
             with self.subTest(store=name):
                 check(self, make(self))
+    return run
+
+
+def every_folder_store(check):
+    """The same for the databases that keep their data in a folder. The test also gets the store's name."""
+    @functools.wraps(check)
+    def run(self):
+        for name in PACKAGES:
+            with self.subTest(store=name):
+                check(self, name, EMPTY_STORES[name](self))
     return run
 
 
@@ -116,6 +148,18 @@ class EveryStoreTest(unittest.TestCase):
         self.assertEqual(store.count(NAME), 2)
 
     @every_store
+    def test_tidying_keeps_every_chunk(self, store):
+        store.create(NAME, 2)
+        for number in range(1, 6):  # five small writes
+            store.write(NAME, [chunk("a", number)], at(number / 10))
+        store.delete(NAME, [chunk("a", 1)["chunk_id"]])
+        before = self.search(store)
+        store.tidy(NAME)
+        self.assertEqual((self.search(store), store.count(NAME)), (before, 4))
+        store.write(NAME, [chunk("a", 6)], at(0.6))
+        self.assertEqual(store.count(NAME), 5)
+
+    @every_store
     def test_count_and_search_use_the_filters(self, store):
         self.filled(store, [chunk("a", 1), chunk("a", 2), chunk("b", 1, "np"), chunk("c", 1, ch_id=["9S01"])],
                     at(0.9, 0.8, 0.7, 0.6))
@@ -142,6 +186,100 @@ class EveryStoreTest(unittest.TestCase):
         found = dict(self.search(store, items=2, chunks_per_item=2))
         self.assertEqual({item: [hit.chunk["chunk_no"] for hit in hits] for item, hits in found.items()},
                          {"a": [1, 2], "b": [1]})
+
+    @every_store
+    def test_results_of_an_item_are_complete_when_other_items_fill_the_first_places(self, store):
+        # 150 chunks of "a" come before the second chunk of "b".
+        self.filled(store, [chunk("b", 1), *(chunk("a", n) for n in range(1, 151)), chunk("b", 2), chunk("c", 1)],
+                    at(0.99, *[0.9] * 150, 0.5, 0.4))
+        found = dict(self.search(store, items=2, chunks_per_item=2))
+        self.assertEqual([hit.chunk["chunk_no"] for hit in found["b"]], [1, 2])
+        self.assertEqual((set(found), len(found["a"])), ({"a", "b"}, 2))
+        self.assertEqual(len(self.search(store, items=3)), 3)
+
+    @every_store
+    def test_search_is_the_same_as_an_exact_calculation(self, store):
+        random = np.random.default_rng(0)
+        vectors = random.normal(size=(400, 16)).astype("<f4")
+        vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+        rows = [chunk(f"item{n % 25}", n, ("en", "np")[n % 2]) for n in range(400)]
+        store.create(NAME, 16)
+        store.write(NAME, rows, vectors)
+        for question in vectors[::40]:
+            scores = vectors @ question
+            wanted: dict[str, list[int]] = {}
+            for n in np.argsort(-scores):
+                if n % 2 == 0:
+                    wanted.setdefault(rows[n]["item_id"], []).append(int(n))
+            found = store.search(NAME, question.tolist(), filters={"lang": "en"}, min_score=-1, items=5,
+                                 chunks_per_item=3)
+            self.assertEqual([(item, [hit.chunk["chunk_no"] for hit in hits]) for item, hits in found],
+                             [(item, numbers[:3]) for item, numbers in list(wanted.items())[:5]])
+
+    @every_store
+    def test_filter_values_with_quotes_and_other_types(self, store):
+        odd = "it's \"q\" \\ पाठ"
+        self.filled(store, [chunk("a", 1, title=odd, checked=True, subject={"key1": "Science"}), chunk("b", 1)],
+                    at(0.9, 0.8))
+        for filters, count in (({"title": odd}, 1), ({"title": "it's"}, 0), ({"checked": True}, 1)):
+            with self.subTest(filters=filters):
+                self.assertEqual(store.count(NAME, filters), count)
+
+    @every_store
+    def test_minimum_score_applies_to_every_chunk(self, store):
+        self.filled(store, [chunk("a", 1), chunk("a", 2)], at(0.9, 0.3))
+        self.assertEqual([len(hits) for _, hits in self.search(store, min_score=0.5)], [1])
+
+
+class FolderStoreTest(unittest.TestCase):
+    """The databases that keep their data in a folder."""
+
+    @every_folder_store
+    def test_nothing_is_created_by_opening_and_looking(self, name, store):
+        self.assertEqual((store.collections(), store.exists(NAME)), (set(), False))
+        self.assertFalse(os.path.exists(store._folder))
+
+    @every_folder_store
+    def test_the_data_is_still_there_when_opened_again(self, name, store):
+        store.create(NAME, 2)
+        store.write(NAME, [chunk("a", 1), chunk("b", 1)], at(0.9, 0.8))
+        store.delete(NAME, [chunk("b", 1)["chunk_id"]])
+        store.close()
+        again = open_store(name, store._folder, 1)
+        self.addCleanup(again.close)
+        self.assertEqual((again.collections(), again.count(NAME)), ({NAME}, 1))
+        again.write(NAME, [chunk("c", 1)], at(0.7))  # after reading
+        self.assertEqual(again.count(NAME), 2)
+
+    @every_folder_store
+    def test_what_was_written_survives_a_killed_process(self, name, store):
+        code = ("import os, sys, numpy, tests.common.test_stores as t\n"
+                "store = t.open_store(sys.argv[1], sys.argv[2], 1)\n"
+                "store.create(t.NAME, 2)\n"
+                "store.write(t.NAME, [t.chunk('a', 1), t.chunk('b', 1)], t.at(0.9, 0.8))\n"
+                "os.kill(os.getpid(), 9)\n")
+        subprocess.run([sys.executable, "-c", code, name, store._folder], check=False, capture_output=True)
+        self.assertEqual((store.count(NAME), len(self.search(store))), (2, 2))
+
+    def search(self, store):
+        return store.search(NAME, QUESTION, filters={}, min_score=-1, items=10, chunks_per_item=10)
+
+    @every_folder_store
+    def test_a_missing_collection_raises_an_error_the_commands_catch(self, name, store):
+        with self.assertRaises((ValueError, OSError, *store_class(name).errors)):
+            store.count(NAME)
+        self.assertFalse(store.exists(NAME))
+
+    def test_a_server_address_is_refused(self):
+        for name in PACKAGES:
+            with self.subTest(store=name), self.assertRaisesRegex(ValueError, "folder"):
+                open_store(name, "http://localhost:46333", 1)
+
+    def test_a_missing_package_says_how_to_install_it(self):
+        for name, package in PACKAGES.items():
+            with (self.subTest(store=name), mock.patch.dict("sys.modules", {package: None}),
+                  self.assertRaisesRegex(ValueError, "requirements-vector-stores.txt")):
+                open_store(name, "anywhere", 1)
 
 
 class SwitchTest(unittest.TestCase):
@@ -173,6 +311,16 @@ class SwitchTest(unittest.TestCase):
                     self.assertEqual(parse(needed).url, "http://qdrant:6333")
                     self.assertEqual(parse([*needed, "--store", "other"]).url, "other://here")
                     self.assertEqual(parse([*needed, "--store", "other", "--url", "http://mine"]).url, "http://mine")
+
+    def test_each_store_has_its_own_default_place(self):
+        with mock.patch.dict(os.environ, {"QDRANT_URL": ""}):
+            places = {name: store_class(name).default_url() for name in STORES}
+        self.assertEqual(places, {"qdrant": "http://localhost:46333",
+                                  **{name: os.path.join(".data", "vector-stores", name) for name in PACKAGES}})
+
+    def test_a_folder_is_recorded_as_it_is(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(eval_golden.url_without_secrets(folder), folder)
 
     def test_the_address_is_recorded_without_secrets(self):
         for url, recorded in (("http://localhost:46333", "http://localhost:46333"),

@@ -5,7 +5,8 @@ Why: the embedding step only writes files; search needs them in a vector databas
 How (build plane only; the Looma Box never runs it):
     python -m appai.cli.index_chunks --vectors data/vectors/<run>                 # dry run
     ... --write                                                                   # writes to the database
-Inputs: a run folder of appai/cli/embed_chunks.py and a running database: --store, Qdrant by default (docs/qdrant.md).
+Inputs: a run folder of appai/cli/embed_chunks.py and a database: --store, Qdrant by default (docs/qdrant.md; the
+others are in docs/vector-stores.md).
 Outputs: with --write, points in the collection chunks-<kind>-<model>-<revision>.
 Side effects: the database only, and only that collection. Points are deleted only with --write --delete-stale. No
 MongoDB.
@@ -21,6 +22,7 @@ import sys
 from ..common.chunk_index import (ChunkIndexError, check_collection, delete_points, ensure_collection, load_run,
                                   stored_ids, upsert, verify)
 from ..common.stores import DEFAULT_STORE, STORES, VectorStore, open_store, store_class
+from ..common.stores.folder import STORES_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +37,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--store", choices=sorted(STORES), default=DEFAULT_STORE,
                         help=f"vector database (default: {DEFAULT_STORE})")
     parser.add_argument("--url", default=None,
-                        help="address of the database (default: the store's own; QDRANT_URL for qdrant)")
+                        help="address of the database, or its folder (default: the store's own: QDRANT_URL for "
+                             f"qdrant, {STORES_DIR}/<store> for the others)")
     parser.add_argument("--write", action="store_true", help="write the points")
     parser.add_argument("--delete-stale", action="store_true",
                         help="with --write: delete old points of the same items that this run no longer has")
@@ -71,6 +74,7 @@ def run(args: argparse.Namespace, store: VectorStore) -> int:
         if args.delete_stale:  # after verify, so old points go only when the new ones are safely stored
             delete_points(store, index_run, stale)
             deleted = len(stale)
+        store.tidy(index_run.collection)
     if len(stale) > deleted:
         logger.warning("%d stale points of the same items stay in search; remove them with --write --delete-stale",
                        len(stale) - deleted)
